@@ -1,0 +1,108 @@
+# ChronoVan — Building
+
+Reproducible steps to go from **your own** copy of the game to a native Windows build. Every input below is supplied
+by you and stays out of git (`.gitignore`). Paths are relative to the repository root unless noted.
+
+## 1. Requirements
+
+| Item | Notes |
+|---|---|
+| Windows 10/11 x64, Vulkan-capable GPU | The runtime draws GXM through Vulkan via SDL 3 |
+| Git, Python 3.12 | `py -3.12`. Do not rely on `python` in PATH (may be 3.10) or `python3` (Store stub) |
+| Project Nativ | Cloned into `tools\nativ` (tested at `1707e5053045694b11986464cfa5819efdcf0e70`) |
+| Nativ Windows toolchain | `tools\nativ\toolchain\` copied from Nativ's Windows release (llvm-mingw 20261006, SDL 3.4.16, zlib, FFmpeg 7.1.1). MSVC / CMake are **not** used |
+
+## 2. User inputs (never commit these)
+
+| Input | Where to put it | Check |
+|---|---|---|
+| Game PKG, PCSA00068 (USA) 1.00 | `pkg\<name>.pkg` | magic `7F 50 4B 47`, content ID `UP9000-PCSA00068_00-0000000000000000` |
+| Licence (NoNpDrm RIF, 512 bytes) | `pkg\<file>` (no extension needed) | same content ID; Nativ's `looks_like_licence` accepts it as is, no `work.bin` rename |
+| Firmware update `PSVUPDAT.PUP` | `firmware\PSVUPDAT.PUP` | 3.74 used here |
+
+Record your own SHA-256 hashes (`Get-FileHash`) in a local note; do not commit them alongside file names you got
+from elsewhere.
+
+## 3. Set up Nativ
+
+```powershell
+git clone https://github.com/TheLostPantheon/nativ tools\nativ
+cd tools\nativ
+git checkout 1707e5053045694b11986464cfa5819efdcf0e70
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# copy the release's toolchain\ folder to tools\nativ\toolchain\
+```
+
+Nativ keeps its library in `%LOCALAPPDATA%\ProjectNativ\Nativ\library` (D2). Set `ATIV_DUMP` to that folder when
+running the pipeline by hand.
+
+## 4. Apply the project patches
+
+From `tools\nativ` (see [../patches/README.md](../patches/README.md) for what each does):
+
+```powershell
+git apply --ignore-whitespace ..\..\patches\f32m\f32m.diff
+git apply --ignore-whitespace ..\..\patches\touch_hotkey\touch_hotkey.diff
+git apply --ignore-whitespace ..\..\patches\diag\skip_fprog.diff   # optional, diagnostic only
+```
+
+`--ignore-whitespace` covers CRLF checkouts. Check with `git apply --check` first. Do **not** apply
+`patches\vm_chunk_commit` on Windows; it is only for a low-memory Linux VM under Wine.
+
+## 5. Import, analyse, recompile, build
+
+From `tools\nativ`, with `$py = '.\.venv\Scripts\python.exe'` and `$vr = '.\pipeline\vitarecomp.py'`:
+
+```powershell
+$env:ATIV_DUMP = "$env:LOCALAPPDATA\ProjectNativ\Nativ\library"
+& $py $vr firmware ..\..\firmware\PSVUPDAT.PUP
+& $py $vr add (Get-ChildItem ..\..\pkg\*.pkg)[0].FullName --license ..\..\pkg\<licence file> --no-build
+& $py $vr import  PCSA00068
+& $py $vr analyze PCSA00068
+```
+
+PCSA00068 has no official pack; `import` generates an experimental one in `<library>\packs\PCSA00068\pack.toml`.
+Add `libsmart` to its `MODULES` line so the 13 AR imports resolve to the recompiled module:
+
+```toml
+MODULES = "libc libgxm_es4 libgpu_es4 libfios2 libsmart"
+```
+
+Write the file as **UTF-8 without BOM** (Windows PowerShell 5.1's `Set-Content -Encoding UTF8` adds a BOM and breaks
+`packconf.py`, D17). The project scripts keep a `pack.toml.bak` and do this for you. Then:
+
+```powershell
+& $py $vr analyze   PCSA00068
+& $py $vr recompile PCSA00068
+& $py $vr build     PCSA00068
+```
+
+Typical times on the dev PC: analyze ≈ 2 min, recompile + build ≈ 20–25 min (full), a runtime-only rebuild after a
+patch ≈ 1–2 min (incremental).
+
+If a run stops on a function the analysis missed, the runtime writes it to `<library>\analysis\seeds.txt`; rerun
+analyze, recompile and build (`tools\phase2_reseed.ps1` does exactly that, D20).
+
+## 6. Keep builds side by side
+
+The project scripts copy each build's `game_host.exe` and images to its own folder under `out\` (ignored):
+
+| Folder | Build |
+|---|---|
+| `out\PCSA00068_seed1` | reseeded build, no runtime patches (rollback) |
+| `out\PCSA00068_f32m` | + F32M patch |
+| `out\PCSA00068_hotkey` | + touch hotkey (**current play build**) |
+| `out\PCSA00068_diag` | + `RECOMP_GPU_SKIP_FPROG` (diagnostics) |
+
+## 7. Run
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -WithSave
+```
+
+Options: `-WithSave` seeds an empty save folder with `out\saves\autosave1`, `-NoRecord` disables input recording,
+`-ShotEvery N` sets the screenshot interval (0 = off). The script copies `out\PCSA00068_hotkey` into the library and
+runs `vitarecomp run PCSA00068`. `jogar.bat` does the same with no capture helpers.
+
+Do not play while `tools\runner.ps1` is running a job: only one `game_host.exe` at a time.

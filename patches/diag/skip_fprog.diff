@@ -1,0 +1,13 @@
+--- a/runtime/gfx/gfx_gpu.c
++++ b/runtime/gfx/gfx_gpu.c
+@@ -6105,6 +6105,10 @@
+ 		 * skipped as if their shader or pipeline were still being built, where skip_lossless allows it -- the async skip on
+ 		 * demand, for a replay (whose builds are synchronous) of what only a live session's timing does */
+ 		static uint32_t nd; nd++;
++		{ static const char *sf = (const char *)1; if (sf == (const char *)1) sf = getenv("RECOMP_GPU_SKIP_FPROG");   /* diagnostic (D36): every draw of this fragment program (hex address) dropped */
++		  if (sf) for (const char *q = sf; *q; ) { char *qe; unsigned long v = strtoul(q, &qe, 16); if (qe == q) break;   /* a comma-separated list */
++		    if (d->fprog == (uint32_t)v) { async_skip(d, "RECOMP_GPU_SKIP_FPROG"); return; }
++		    q = *qe == ',' ? qe + 1 : qe; } }
+ 		static const char *fsk = (const char *)1; if (fsk == (const char *)1) fsk = getenv("RECOMP_GPU_FORCE_SKIP");
+ 		if (fsk) for (const char *p = fsk; *p; ) { char *e; unsigned long v = strtoul(p, &e, 10); if (e == p) break;
+ 			if (v == nd && skip_lossless()) { async_skip(d, "RECOMP_GPU_FORCE_SKIP"); fprintf(stderr, "    gpu: draw %u skipped (forced)\n", nd); return; }

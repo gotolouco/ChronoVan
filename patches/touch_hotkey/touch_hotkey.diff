@@ -1,0 +1,47 @@
+--- a/runtime/ui/window.c
++++ b/runtime/ui/window.c
+@@ -465,6 +465,18 @@
+ 	return n;
+ }
+ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
++/* One press = one tap on a fixed front panel point (F3, and L3 on a controller): Thieves in Time opens Sly's Binocucom by touching its icon at the
++ * lower left of the front screen. RECOMP_TOUCH_HOTKEY=x,y (front panel 1920x1088) moves the point; the default 124,1040 is that icon's centre.
++ * It rides the mouse's contact (touch_*, hold_mouse[0]), so the game reads it at least once and it lasts TOUCH_MIN_US.
++ * shortcut: one point per run, not a per-title table; upgrade if a title needs two. */
++static void quick_tap(void) {
++	static int px = -1, py;
++	if (px < 0) {
++		const char *e = getenv("RECOMP_TOUCH_HOTKEY"); int a, b;
++		if (e && sscanf(e, "%d,%d", &a, &b) == 2) { px = clampi(a, 0, 1919); py = clampi(b, 0, 1087); } else { px = 124; py = 1040; }
++	}
++	touch_x = px; touch_y = py; touch_down = 1; hold_down(&hold_mouse[0]); hold_release(&hold_mouse[0]);
++}
+ static int touchpad_active(void) { for (int i = 0; i < TP_FINGERS; i++) if (tp_down[i]) return 1; return 0; }
+ /* everything gamepad touch holds, let go: the menu opened, or the pad went away */
+ static void gamepad_touch_release(void) {
+@@ -1015,6 +1027,7 @@
+ 		if (!dn) buttons &= ~CROSS;            /* (a Cross pressed before the pair, let go after) */
+ 	} else {
+ 		if (a == PBA_R3 && dn) motion_recenter();   /* R3 (the Vita has no stick clicks): the gyro's heading becomes straight ahead */
++		if (a == PBA_L3 && dn && !display_pstv_looked()) quick_tap();   /* L3 likewise, where the title has no PS TV L3: the quick tap (F3) */
+ 		if (dn) buttons |= pad_action_bit(a); else buttons &= ~pad_action_bit(a);
+ 	}
+ }
+@@ -1182,6 +1195,7 @@
+ 				if (window_f9) window_f9(); else fprintf(stderr, "F9: count windows need the verify build (vitarecomp build <title> verify)\n");
+ 			}
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F8) raw_look_toggle();   /* the experimental raw mouse look (hooks.c) */
++			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F3) quick_tap();   /* a tap on the Binocucom icon (RECOMP_TOUCH_HOTKEY) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F4) { extern void gfx_gpu_fsr_toggle(void); gfx_gpu_fsr_toggle(); }   /* FSR 3.1 anti-aliasing off and on, live (RECOMP_FSR: gfx_gpu.c) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) { extern void camera_light_toggle(void); camera_light_toggle(); }   /* the rear camera's lamp (camera.c: Uncharted's hold-it-to-the-light puzzles) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F2) { extern void gfx_gpu_render_scale_cycle(void); gfx_gpu_render_scale_cycle(); }   /* the GPU backend's internal resolution, 1x -> 2x -> ... -> 6x, from the next frame */
+--- a/runtime/ui/overlay.cpp
++++ b/runtime/ui/overlay.cpp
+@@ -277,6 +277,7 @@
+ 	{"On-screen stats: off, FPS, full", "F1", "\u2014"},
+ 	{"Resolution: 1\u00d7 to 6\u00d7", "F2", "\u2014"},
+ 	{"The rear camera's lamp", "F7", "\u2014"},
++	{"Quick tap on the front panel (Binocucom icon; RECOMP_TOUCH_HOTKEY)", "F3", "L3"},
+ 	{"Capture a frame (to captures/)", "F12", "\u2014"},
+ 	{"Mark the log (for a bug report: \"that just happened\")", "F5", "\u2014"},
+ 	{"Recentre the gyro", "\u2014", "R3"},

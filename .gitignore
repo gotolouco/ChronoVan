@@ -1,0 +1,69 @@
+# ---------------------------------------------------------------------------
+# sly4_pc .gitignore -- nothing from the game, its licence or Sony's firmware
+# may ever be committed. Keep this list strict.
+# ---------------------------------------------------------------------------
+
+# Game data, licences, firmware (user inputs)
+pkg/
+extracted/
+firmware/
+dump/
+*.pkg
+*.vpk
+*.pup
+*.PUP
+*.rif
+*.self
+*.suprx
+*.elf
+*.iso
+*.chd
+
+# Builds and binaries
+out/
+build/
+*.exe
+*.dll
+*.bin
+*.o
+*.obj
+*.a
+*.lib
+*.pdb
+
+# Saves and input recordings (contain game data)
+savedata0/
+recordings/
+*.sav
+
+# Project Nativ checkout: its own git repo (GPL-2), with .venv and toolchain
+tools/nativ/
+
+# Job runner queue (tools/runner.ps1): runtime state, not source
+jobs/*.json
+jobs/done/
+jobs/rejected/
+jobs/STOP
+
+# Captures and raw dumps: screenshots, audio and memory are game content
+logs/manual_captures/
+logs/manual_captures/*.png
+logs/*.png
+logs/*.ppm
+logs/*.wav
+logs/*.csv
+*.ppm
+captures/
+
+# Python / editor noise
+.venv/
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Logs locais de execu��o (evita expor paths locais e arquivos pesados)
+logs/*
+!logs/.gitkeep
