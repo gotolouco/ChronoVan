@@ -1,7 +1,7 @@
 # Phase 2 job (goal: lighting/VFX, Frente B): trace route again with RECOMP_GPU_TRACE_ADDR=24e40000 (what touches the F32M texture memory), alias log and GPU stats. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 # Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

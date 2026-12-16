@@ -1,7 +1,7 @@
 # Phase 2 job (goal: Binocucom icon): load the save the user's manual play left (out\saves\manual1, a copy), stand still, tap the Binocucom icon (124,1040) at 2000, 2200 and 2400 for 12 frames. Shots every 25. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 # Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

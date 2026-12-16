@@ -1,7 +1,7 @@
 # Phase 2 job 006 (stage C, D22): diagnostic run to frame 1300. Draw dump of frame 1100 (which draws sample an F32M texture), audio stats and the final audio mix
 # as logs\27_audio_mix.wav. Same preamble as the other probes (copies out\PCSA00068_seed1 into the library). Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

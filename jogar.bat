@@ -4,7 +4,8 @@ rem Keys: arrows = D-pad, Space/C/F/E = Cross/Circle/Square/Triangle, Enter = St
 rem If the build in out\PCSA00068_libsmart is newer than the one in the library, it is copied first (robocopy /XO never overwrites a newer file).
 rem Close tools\runner.ps1 before playing: the runner and the game would compete for the GPU.
 setlocal
-set "ROOT=C:\Users\Goto\Documents\sly4_pc"
+set "ROOT=%~dp0"
+if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 set "LIB=%LOCALAPPDATA%\ProjectNativ\Nativ\library"
 set "DST=%LIB%\decrypted\PCSA00068\recomp"
 set "SRC=%ROOT%\out\PCSA00068_libsmart"

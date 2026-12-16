@@ -1,7 +1,7 @@
 # Phase 2 job (D34): vitarecomp build PCSA00068 with the F3 / L3 quick-tap hotkey (tools\nativ\runtime\ui\window.c, overlay.cpp; originals in tools\patches\hotkey\orig).
 # Copies the new build to out\PCSA00068_hotkey. out\PCSA00068_f32m is the rollback and is not touched. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

@@ -4,7 +4,7 @@
 # The run is PACED (guest time followed wall time in probe 3: 20001 frames in 671 s, 30 fps flips), so the CSV shows whether the host
 # holds the game's 30 fps in each scene, not how much headroom it has. It does not measure audio: the test run is headless. Run by tools\runner.ps1 (D19) or by hand: powershell -ExecutionPolicy Bypass -File tools\phase2_fps_probe.ps1
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

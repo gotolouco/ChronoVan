@@ -1,7 +1,7 @@
 # Phase 2 job (goal: tell a stuck corner from a stuck game): the job 029 run to frame 3099, then 3000 frames of walking in 8 directions with jumps. Shots every 100. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 # Starts from out\saves\autosave1 (TEST_SAVES). A shot every 500 frames. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

@@ -1,7 +1,7 @@
 # Phase 2 job 013 (D24): load test. Starts a paced test from the save kept by job 010 (TEST_SAVES=out\saves\autosave1), START at the title, then CROSS presses through the menus.
 # 3300 frames, a shot every 100. Lists the save folder afterwards. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

@@ -1,5 +1,5 @@
 # Phase 2 job: parse every tools\phase2_*.ps1 and tools\runner.ps1 with PowerShell's own parser and report syntax errors. Starts nothing, changes nothing. Exit 0 if all parse, 1 if any does not.
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $bad = 0
 $files = @(Get-ChildItem (Join-Path $Root 'tools') -Filter 'phase2_*.ps1' -File) + @(Get-Item (Join-Path $Root 'tools\runner.ps1'))
 foreach ($f in $files) {

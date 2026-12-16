@@ -2,7 +2,7 @@
 # A game window opens on the desktop for about 90 s and the speakers play very quietly. The script starts the game itself and, at 90 s, stops exactly the process tree it started (taskkill /T /F /PID). Then it copies session.log to logs\42_audio_real_<stamp>.log and prints the audio, latency, underrun and fps lines. Exit 0 if the game ran to the end of the window without exiting on its own early.
 param()
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

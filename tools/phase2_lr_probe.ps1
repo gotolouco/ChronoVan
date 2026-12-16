@@ -1,7 +1,7 @@
 # Phase 2 job (goal: binocucom): from the loaded save, hold L for 150 frames at 2100, R at 2400 and DPAD UP at 2700, shots every 25, to see if one of them opens the Binocucom or another gadget view. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 # Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

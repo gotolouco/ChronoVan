@@ -1,6 +1,6 @@
 # Phase 2 job (D36): A/B on out\PCSA00068_diag, Paris route from autosave1 with the job 017 walk (3300 frames, fixed clock, shots every 100): tag skip_off as is, tag skip_on with RECOMP_GPU_SKIP_FPROG=10ba9a70 (the F32M pass). Shots to out\shots\<tag>. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

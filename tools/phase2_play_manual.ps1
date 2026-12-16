@@ -5,16 +5,17 @@
 # Controls (docs/player-guide.md): arrow keys d-pad, WASD left stick, Space/C/F/E = Cross/Circle/Square/Triangle, Enter = Start, Tab = Select, mouse buttons or Q/R = L/R, Alt+click = front touch. F10 or Esc opens the host menu.
 # The game's log goes to logs\40_play_manual_<stamp>.log when you close it. Uses the build in out\PCSA00068_hotkey (f32m plus F3 / L3 = tap on the Binocucom icon, D34; out\PCSA00068_f32m is the rollback). Exit code is the game's. Do not run it while the job runner is busy with a probe (one game_host at a time).
 #   -ShotEvery N  a screenshot every N presented frames (default 300, about every 10 s at 30 fps; 0 = none), converted to PNG and kept in logs\manual_captures\<stamp>\ while you play. Each file is <frame>_<time>.png. F5 in the game still marks the log and saves the last 180 frames (captures\f5_<frame>\); F12 saves a frame capture.
+#   F11 in the game = bug mark: a screenshot of that frame and a copy of the save folder, both stamped with the date and time: out\saves\bug_<yyyymmdd_hhmmss>\ (the save files and screenshot.png; the copy is the game's last save at that moment, for the exact place also use Save Game) and logs\manual_captures\<stamp>\bug_<stamp>.png.
 #   Saves: the save folder as it was at the start is backed up to out\saves\live_backup_<stamp>; every time the game writes the save while you play (pause menu > Save Game, autosave) a copy goes to out\saves\manual_<stamp>\save_<n>_<time>\, and one more at exit (save_final). A bug you see just before saving is then in the copy whose time matches the PNGs.
-param([switch]$WithSave, [switch]$NoRecord, [int]$ShotEvery = 300)
+param([switch]$WithSave, [switch]$NoRecord, [int]$ShotEvery = 300, [string]$Build = 'PCSA00068_shadow')   # -Build PCSA00068_hotkey = the previous build (D54)
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $Py) { Write-Error 'no .venv python found under tools\nativ or the project root'; exit 2 }
 $Dst = Join-Path $Lib 'decrypted\PCSA00068\recomp'
-$Src = Join-Path $Root 'out\PCSA00068_hotkey'   # the build with libsmart in MODULES (logs/20_libsmart_build.md)
+$Src = Join-Path $Root ("out\$Build")   # default out\PCSA00068_shadow: f32m + F3 / L3 hotkey (D34) + the shadow atlas fix (D52, D54); out\PCSA00068_hotkey is the build before it, and the rollback   # the build with libsmart in MODULES (logs/20_libsmart_build.md)
 if (-not (Test-Path $Src)) { Write-Error "missing $Src"; exit 2 }
 New-Item -ItemType Directory -Force $Dst | Out-Null
 Get-ChildItem $Src -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $Dst $_.Name) -Force }
@@ -68,7 +69,7 @@ if ($ShotEvery -gt 0) {
 if ($extra) { $env:EXTRA_ENV = $extra }
 $conv = Join-Path $Root 'tools\ppm2png.py'
 $collect = {
-  param($Recomp, $capDir, $saveDir, $saveCopies, $Py, $conv, $stopFile, $doShots)
+  param($Recomp, $capDir, $saveDir, $saveCopies, $Py, $conv, $stopFile, $doShots, $bugRoot)
   $script:lastWrite = $null; $script:n = 0
   function Sweep($final) {
     if ($doShots) {
@@ -89,15 +90,37 @@ $collect = {
       }
     }
   }
+  # F11 in the game (the bug mark, D42) leaves bug_<stamp>.mark and bug_<stamp>_f<frame>.ppm in the game's folder: the save folder is copied to <bugRoot>\bug_<stamp>\ with screenshot.png, and the picture also goes to the captures folder
+  function Marks {
+    Get-ChildItem $Recomp -Filter 'bug_*.mark' -File -ErrorAction SilentlyContinue | ForEach-Object {
+      $lines = @(Get-Content $_.FullName -ErrorAction SilentlyContinue)
+      if ($lines.Count -lt 2) { return }
+      $stamp = $lines[0].Trim(); $ppm = Join-Path $Recomp $lines[1].Trim()
+      if (-not (Test-Path $ppm) -and ((Get-Date) - $_.LastWriteTime).TotalSeconds -lt 10) { return }   # (the shot is written by the next presented frame)
+      $d = Join-Path $bugRoot "bug_$stamp"; New-Item -ItemType Directory -Force $d | Out-Null
+      Copy-Item (Join-Path $saveDir '*') $d -Recurse -Force -ErrorAction SilentlyContinue
+      if (Test-Path $ppm) {
+        & $Py $conv $ppm (Join-Path $d 'screenshot.png') 2>$null
+        if ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $d 'screenshot.png'))) {
+          New-Item -ItemType Directory -Force $capDir | Out-Null
+          Copy-Item (Join-Path $d 'screenshot.png') (Join-Path $capDir "bug_$stamp.png") -Force
+          Remove-Item $ppm -Force -ErrorAction SilentlyContinue
+        }
+      }
+      Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+    }
+  }
   # (the save folder's newest file as it is when the helper starts is not a new save)
   $f0 = Get-ChildItem $saveDir -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if ($f0) { $script:lastWrite = $f0.LastWriteTime }
-  while (-not (Test-Path $stopFile)) { Start-Sleep -Seconds 8; Sweep $false }
+  $tick = 0
+  while (-not (Test-Path $stopFile)) { Start-Sleep -Seconds 1; Marks; $tick++; if ($tick % 8 -eq 0) { Sweep $false } }
   Sweep $true
+  Marks
 }
 $stopFile = Join-Path $env:TEMP "sly4_manual_stop_$stamp"
 Remove-Item $stopFile -ErrorAction SilentlyContinue
-$helper = Start-Job -ScriptBlock $collect -ArgumentList $Recomp, $capDir, $saveDir, $saveCopies, $Py, $conv, $stopFile, ($ShotEvery -gt 0)
+$helper = Start-Job -ScriptBlock $collect -ArgumentList $Recomp, $capDir, $saveDir, $saveCopies, $Py, $conv, $stopFile, ($ShotEvery -gt 0), (Join-Path $Root 'out\saves')
 Write-Host 'starting the game: close its window to stop. Log lines follow.'
 Push-Location $Nativ
 & $Py 'pipeline\vitarecomp.py' 'run' 'PCSA00068'

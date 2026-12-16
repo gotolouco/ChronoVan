@@ -1,6 +1,6 @@
 # Phase 2 job (D40): per-program sweep on out\PCSA00068_diag. The manual1 load route, then no input, fixed clock, unpaced from frame 1800, 2300 frames. Reads tools\sweep_list.txt (comma list; BASE means no skip) and runs one game per entry with RECOMP_GPU_SKIP_FPROG=<entry>; shots 2200 and 2300 go to out\shots\sweep_<entry>. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

@@ -1,7 +1,7 @@
 # Phase 2 job (goal: advance the first objective): from the loaded save, run forward with jumps and attacks and slight turns for 6000 frames on the f32m build, shots every 100, to see if the tutorial prompts and the objective move. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 # Starts from out\saves\autosave1 (TEST_SAVES). A shot every 500 frames. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

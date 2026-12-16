@@ -1,6 +1,6 @@
 # Phase 2 job (D38): the Paris autosave1 route (as the trace probe) to frame 2160 on out\PCSA00068_diag with RECOMP_GXM_PATCHER_LOG=1; reads tools\quad_skip.txt (line 1 a tag, line 2 an optional comma list of fragment programs for RECOMP_GPU_SKIP_FPROG) and copies shots 2100 and 2150 and the game log to out\shots\quad_<tag>. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

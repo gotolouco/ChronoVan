@@ -1,7 +1,7 @@
 # Phase 2 job 014 (stage D): stress run from the loaded save: seeded pseudo-random play for 20000 frames after the Load Game route, to look for crashes, stalls, new stubs and functions the analysis missed.
 # Starts from out\saves\autosave1 (TEST_SAVES). A shot every 500 frames. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

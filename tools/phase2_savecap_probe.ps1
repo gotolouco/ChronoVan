@@ -1,7 +1,7 @@
 # Phase 2 job 010 (D24): run to frame 13700 (past the autosave notice) on the reseeded build, then keep the save the game wrote: test_win\fs\savedata0 is copied to
 # out\saves\autosave1 and listed in logs\30_savecap_files_<stamp>.txt. Fixed clock, unpaced from 13350 as in job 005. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1

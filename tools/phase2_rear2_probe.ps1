@@ -1,7 +1,7 @@
 # Phase 2 job (goal: Sly rear touchpad): longer rear taps, 80 frames at (600,500) at 2100 and (1300,500) at 2400, via out\recordings\rear_touch2.txt. Shots every 25. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 # Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -47,7 +47,7 @@ $in = $parts -join ','
 $saveDir = Join-Path $Root 'out\saves\autosave1'
 if (-not (Test-Path (Join-Path $saveDir 'data0001.bin'))) { Write-Error "missing $saveDir"; exit 2 }
 $t0 = Get-Date
-Stage 'rear2probe' @('test','PCSA00068') @{ TEST_FRAMES='2700'; TIMEOUT='600'; SHOT_EVERY='25'; TEST_INPUT=$in; TEST_TOUCH=$touch; TEST_SAVES=$saveDir; EXTRA_ENV="RECOMP_LOG_CTRL=0 RECOMP_LOG_TOUCH=1 RECOMP_INPUT_PLAY=C:\Users\Goto\Documents\sly4_pc\out\recordings\rear_touch2.txt RECOMP_HITCH_LOG=40" }
+Stage 'rear2probe' @('test','PCSA00068') @{ TEST_FRAMES='2700'; TIMEOUT='600'; SHOT_EVERY='25'; TEST_INPUT=$in; TEST_TOUCH=$touch; TEST_SAVES=$saveDir; EXTRA_ENV="RECOMP_LOG_CTRL=0 RECOMP_LOG_TOUCH=1 RECOMP_INPUT_PLAY=$Root\out\recordings\rear_touch2.txt RECOMP_HITCH_LOG=40" }
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $TW = Join-Path $Dst 'test_win'
 $shots = @(Get-ChildItem $TW -Filter 'shot_*.ppm' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $t0 } |

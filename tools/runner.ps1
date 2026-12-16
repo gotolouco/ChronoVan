@@ -4,7 +4,8 @@
    powershell -ExecutionPolicy Bypass -File tools\runner.ps1 -Once      (run what is queued, then exit)
  A job is a file jobs\<name>.json:  {"script": "phase2_something.ps1", "timeout_s": 600}
  Rules:
-  - root is fixed to C:\Users\Goto\Documents\sly4_pc; the runner refuses to start from anywhere else
+  - root is the folder above tools\ (no fixed path); the runner refuses to start unless it sits in the tools\ folder of a project that has
+    DECISIONS.md and tools\phase2_syntax_check.ps1, and never when that path contains sly2_pc
   - "script" must be a bare file name matching phase2_<letters|digits|_>.ps1 that exists directly in tools\ (no separators, no
     traversal, no symlink). Anything else moves the job to jobs\rejected\ and runs nothing
   - timeout_s is clamped to 60..1800 (default 600); on timeout the whole process tree is killed
@@ -15,8 +16,9 @@
 #>
 param([int]$PollSeconds = 5, [switch]$Once)
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
-if (-not ((Split-Path -Parent $PSScriptRoot) -eq $Root)) { Write-Error "runner must live in $Root\tools (it is in $PSScriptRoot)"; exit 2 }
+$Root = Split-Path -Parent $PSScriptRoot
+# Root guard (it compared the runner's folder with one fixed path, which only held on one PC): same refusal, now by what the folder is.
+if (((Split-Path -Leaf $PSScriptRoot) -ne 'tools') -or -not (Test-Path -LiteralPath (Join-Path $Root 'DECISIONS.md')) -or -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'phase2_syntax_check.ps1')) -or ($Root -match 'sly2_pc')) { Write-Error "runner must live in the tools folder of the sly4_pc project (it is in $PSScriptRoot)"; exit 2 }
 $Tools = Join-Path $Root 'tools'
 $Jobs = Join-Path $Root 'jobs'
 $Logs = Join-Path $Root 'logs'

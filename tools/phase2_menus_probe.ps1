@@ -1,7 +1,7 @@
 # Phase 2 job (goal: the 16 stubs): from the loaded save, walk the Main Menu entries that can reach the unused stubs (Cross-Save at 1150, back, Options, Extras, AR Treasures) and back out with CIRCLE. Shots every 50. Exit code is vitarecomp's. Run by tools\runner.ps1 (D19).
 # Starts from out\saves\autosave1 on the f32m build. The input is blind: the shots say where each press landed.
 $ErrorActionPreference = 'Continue'
-$Root = 'C:\Users\Goto\Documents\sly4_pc'
+$Root = Split-Path -Parent $PSScriptRoot
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
