@@ -62,6 +62,20 @@ function Use-Build {
     Copy-Item (Join-Path $src '*') $script:P.RecompDir -Force -ErrorAction Stop
 }
 
+function Set-GamePack {
+    # overrides\<TitleId>\pack.toml over the generated pack (B-06); without it, the older regex edit (libsmart in MODULES, no GENERATED)
+    $override = Join-Path $script:P.Root (Join-Path 'overrides' (Join-Path $script:Cfg.TitleId 'pack.toml'))
+    if (Test-Path -LiteralPath $override) { Copy-Item -LiteralPath $override $script:P.PackPath -Force -ErrorAction Stop; return }
+    Write-Warning "no ${override}: falling back to the regex edit of the generated pack"
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $txt = [IO.File]::ReadAllText($script:P.PackPath, $utf8)
+    if ($txt -notmatch '(?m)^MODULES\s*=.*libsmart') {
+        $lines = $txt -split "`r?`n" | Where-Object { $_ -notmatch '^GENERATED' }
+        $txt = ($lines -join "`n") -replace '(?m)^MODULES\s*=.*$', 'MODULES = "libc libgxm_es4 libgpu_es4 libfios2 libsmart"'
+        [IO.File]::WriteAllText($script:P.PackPath, $txt, $utf8)
+    }
+}
+
 function Invoke-Stage {
     param(
         [Parameter(Mandatory)][string]$Name,
