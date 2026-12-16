@@ -2,7 +2,7 @@
 
 All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build hashes are printed by `tools\build.ps1`.
 
-## [Unreleased]
+## [26/12/16]
 
 ### Added
 - `tools/build.ps1`: one command from your PKG, RIF and PUP to a build in `out\`, with `-WhatIf` (AUDIT B-01).
@@ -19,7 +19,7 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 - Capture conversion errors in `phase2_play_manual.ps1` are printed as warnings instead of being hidden.
 - Logo is an 800 px WebP (124 KB instead of 1.5 MB).
 
-## [v0.1-in-game] - unreleased
+## [v0.1-in-game] - 26/12/16
 
 First public state: Sly Cooper: Thieves in Time (PCSA00068, USA 1.00) is **in-game and playable** as a native Windows
 program built with Project Nativ `1707e50`.
