@@ -64,7 +64,7 @@ __pycache__/
 Thumbs.db
 desktop.ini
 
-# Logs locais de execu��o (evita expor paths locais e arquivos pesados)
+# Local run logs (keeps local paths and large files out of git)
 logs/*
 !logs/.gitkeep
 

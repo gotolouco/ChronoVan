@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/chronovan-logo.png" alt="ChronoVan Logo" width="240" />
+  <img src="assets/chronovan-logo.webp" alt="ChronoVan Logo" width="240" />
 </p>
 
 <h1 align="center">ChronoVan</h1>
