@@ -1,12 +1,15 @@
-# Phase 2 job (D43): fprog group bisect on the slot 8 save. Reads tools\bug_sweep.txt: one variant per line as tag|hex,hex,... (fragment program addresses to drop, or, if it contains '=', extra game environment such as RECOMP_GPU_NO_BC=1; empty = control). Each variant loads out\saves\bug_slot8 on out\PCSA00068_diag, runs 2000 frames and keeps the last shot as out\shots\bugsw_<tag>\shot_02000.ppm. Run by tools\runner.ps1 (D19).
+# Phase 2 job (D43): fprog group bisect on the slot 8 save. Reads tools\<InputFile> (default bug_sweep.txt): one variant per line as tag|hex,hex,... (fragment program addresses to drop, or, if it contains '=', extra game environment such as RECOMP_GPU_NO_BC=1; empty = control). Each variant loads out\saves\bug_slot8 on out\<Build> (default PCSA00068_diag), runs 2000 frames and keeps the last shot as out\shots\<Prefix>_<tag>\shot_02000.ppm. Run by tools\runner.ps1 (D19) with the defaults.
+# The old phase2_shadow_check.ps1 is: -InputFile shadow_check.txt -Build PCSA00068_shadow -Prefix shadowchk
+param([string]$InputFile = 'bug_sweep.txt', [string]$Build = 'PCSA00068_diag', [string]$Prefix = 'bugsw')
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
+if ($InputFile -notmatch '^[A-Za-z0-9_.\-]+\.txt$' -or $Build -notmatch '^[A-Za-z0-9_]+$' -or $Prefix -notmatch '^[A-Za-z0-9_]+$') { Write-Error 'bad -InputFile (a .txt name in tools\), -Build or -Prefix'; exit 2 }
 $Nativ = Join-Path $Root 'tools\nativ'
 $Lib  = Join-Path $env:LOCALAPPDATA 'ProjectNativ\Nativ\library'
 $Py = @((Join-Path $Nativ '.venv\Scripts\python.exe'), (Join-Path $Root '.venv\Scripts\python.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $Py) { Write-Error 'no .venv python found under tools\nativ or the project root'; exit 2 }
 $Dst = Join-Path $Lib 'decrypted\PCSA00068\recomp'
-$Src = Join-Path $Root 'out\PCSA00068_diag'   # the build with libsmart in MODULES (logs/20_libsmart_build.md)
+$Src = Join-Path $Root "out\$Build"   # the build with libsmart in MODULES (logs/20_libsmart_build.md)
 if (-not (Test-Path $Src)) { Write-Error "missing $Src"; exit 2 }
 New-Item -ItemType Directory -Force $Dst | Out-Null
 Get-ChildItem $Src -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $Dst $_.Name) -Force }
@@ -39,7 +42,7 @@ function Stage($name, $argsList, $extraEnv) {
 }
 [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::InvariantCulture
 # Input: the load route (START 700, 800, DOWN 1000, CROSS 1100, 1400, 1700), then a fixed walk: left stick forward 2100-2500, forward-right 2500-2700, forward 2700-3200, jumps (CROSS) every 200 frames from 2200. Fixed clock, unpaced from 2000, so a run repeats exactly.
-$lines = @(Get-Content (Join-Path $Root 'tools\bug_sweep.txt') -ErrorAction Stop | Where-Object { $_ -match '\S' })
+$lines = @(Get-Content (Join-Path $Root "tools\$InputFile") -ErrorAction Stop | Where-Object { $_ -match '\S' })
 $saveDir = Join-Path $Root 'out\saves\bug_slot8'
 if (-not (Test-Path (Join-Path $saveDir 'data0008.bin'))) { Write-Error "missing $saveDir"; exit 2 }
 $TW = Join-Path $Dst 'test_win'
@@ -52,9 +55,9 @@ foreach ($ln in $lines) {
   $e = 'RECOMP_LOG_CTRL=0 RECOMP_CLOCK=fixed RECOMP_GPU_STATS=1'
   if ($list -match '=') { $e += " $list" } elseif ($list -ne '') { $e += " RECOMP_GPU_SKIP_FPROG=$list" }
   Write-Host "variant $tag skip=[$list]"
-  Stage "bugsw_$tag" @('test','PCSA00068') @{ TEST_FRAMES='2000'; TIMEOUT='600'; SHOT_EVERY='2000'; TEST_INPUT=$in; TEST_SAVES=$saveDir; EXTRA_ENV=$e }
+  Stage "${Prefix}_$tag" @('test','PCSA00068') @{ TEST_FRAMES='2000'; TIMEOUT='600'; SHOT_EVERY='2000'; TEST_INPUT=$in; TEST_SAVES=$saveDir; EXTRA_ENV=$e }
   if ($script:LastRc -gt $worst) { $worst = $script:LastRc }
-  $out = Join-Path $Root "out\shots\bugsw_$tag"
+  $out = Join-Path $Root "out\shots\${Prefix}_$tag"
   New-Item -ItemType Directory -Force $out | Out-Null
   Get-ChildItem $TW -Filter 'shot_*.ppm' | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force }
   Get-ChildItem $TW -Filter 'dump_*' -ErrorAction SilentlyContinue | ForEach-Object { Copy-Item $_.FullName (Join-Path $out $_.Name) -Force }
