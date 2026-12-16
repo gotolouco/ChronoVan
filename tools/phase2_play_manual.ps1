@@ -76,8 +76,9 @@ $collect = {
       Get-ChildItem $Recomp -Filter 'shot_*.ppm' -File -ErrorAction SilentlyContinue | Where-Object { $final -or ((Get-Date) - $_.LastWriteTime).TotalSeconds -gt 3 } | ForEach-Object {
         $fr = $_.BaseName -replace '\D', ''
         $dst = Join-Path $capDir ('{0}_{1}.png' -f $fr, $_.LastWriteTime.ToString('HHmmss'))
-        & $Py $conv $_.FullName $dst 2>$null
+        $err = & $Py $conv $_.FullName $dst 2>&1
         if ($LASTEXITCODE -eq 0 -and (Test-Path $dst)) { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
+        else { Write-Warning "ppm2png.py failed on $($_.Name) (exit $LASTEXITCODE): $err" }
       }
     }
     $f = Get-ChildItem $saveDir -Recurse -File -Force -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -100,7 +101,8 @@ $collect = {
       $d = Join-Path $bugRoot "bug_$stamp"; New-Item -ItemType Directory -Force $d | Out-Null
       Copy-Item (Join-Path $saveDir '*') $d -Recurse -Force -ErrorAction SilentlyContinue
       if (Test-Path $ppm) {
-        & $Py $conv $ppm (Join-Path $d 'screenshot.png') 2>$null
+        $err = & $Py $conv $ppm (Join-Path $d 'screenshot.png') 2>&1
+        if ($LASTEXITCODE -ne 0) { Write-Warning "ppm2png.py failed on the F11 shot $ppm (exit $LASTEXITCODE): $err" }
         if ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $d 'screenshot.png'))) {
           New-Item -ItemType Directory -Force $capDir | Out-Null
           Copy-Item (Join-Path $d 'screenshot.png') (Join-Path $capDir "bug_$stamp.png") -Force

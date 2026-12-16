@@ -126,7 +126,8 @@ powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -WithSave
 | [docs/FAQ.md](docs/FAQ.md) | Required files, saves, performance, known visual issues |
 | [docs/RENDER_NOTES.md](docs/RENDER_NOTES.md) | GXM pipeline, F32M patch, light / shadow diagnosis |
 | [patches/README.md](patches/README.md) | What each runtime patch does |
-| [DECISIONS.md](DECISIONS.md) · [VITA_PROJECT_STATE.md](VITA_PROJECT_STATE.md) | Decision log and phase state |
+| [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | What does not work yet, and why |
+| [DECISIONS.md](DECISIONS.md) · [docs/decisions/INDEX.md](docs/decisions/INDEX.md) · [VITA_PROJECT_STATE.md](VITA_PROJECT_STATE.md) | Decision log, its index with status, and phase state |
 
 Questions that are not bugs go to [Discussions](https://github.com/gotolouco/ChronoVan/discussions). Bugs: open an issue with the *Bug report* template.
 

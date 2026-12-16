@@ -90,14 +90,18 @@ analyze, recompile and build (`tools\phase2_reseed.ps1` does exactly that, D20).
 
 ## 6. Keep builds side by side
 
-The project scripts copy each build's `game_host.exe` and images to its own folder under `out\` (ignored):
+Each build lives in its own folder under `out\` (ignored). `builds.json` is the list of record: its `status` field says which
+one is played (`play`), kept (`supported`), only for rollback (`archived`) or only for diagnostics (`diag`).
+`tools\build.ps1 -Set <f32m|hotkey|shadow|diag>` builds into `out\PCSA00068_<set>` and keeps an older folder of that name as
+`.prev_<stamp>`.
 
-| Folder | Build |
-|---|---|
-| `out\PCSA00068_seed1` | reseeded build, no runtime patches (rollback) |
-| `out\PCSA00068_f32m` | + F32M patch |
-| `out\PCSA00068_hotkey` | + touch hotkey (**current play build**) |
-| `out\PCSA00068_diag` | + `RECOMP_GPU_SKIP_FPROG` (diagnostics) |
+| Folder | Build | Status |
+|---|---|---|
+| `out\PCSA00068_seed1` | reseeded build, no runtime patches | archived |
+| `out\PCSA00068_f32m` | + F32M patch | supported |
+| `out\PCSA00068_hotkey` | + touch hotkey | supported |
+| `out\PCSA00068_shadow` | F32M + touch hotkey + shadow atlas fix (`patches/shadow_build`) | **play** |
+| `out\PCSA00068_diag` | shadow + F11 bug mark + diagnostic switches | diag |
 
 ## 7. Run
 
@@ -110,3 +114,18 @@ Options: `-WithSave` seeds an empty save folder with `out\saves\autosave1`, `-No
 runs `vitarecomp run PCSA00068`. `jogar.bat` does the same with no capture helpers.
 
 Do not play while `tools\runner.ps1` is running a job: only one `game_host.exe` at a time.
+
+## 8. Utilities
+
+| File | What it does | Needs |
+|---|---|---|
+| `tools\build.ps1` | The whole build in one command (inputs checked, patch set applied, the 6 pipeline stages, published to `out\`); `-WhatIf` changes nothing | Windows PowerShell 5.1, git |
+| `tools\lib\common.ps1` | Shared helpers: project paths from `project.psd1`, Nativ lock check, build copy, pipeline stages | (dot-sourced by the scripts) |
+| `tools\collect-diagnostics.ps1` | ZIP for a bug report: `session.log`, `*.json` reports, GPU / CPU, play build hash, Nativ lock | Windows PowerShell 5.1 |
+| `tools\phase2_play_manual.ps1` | Play by hand with input recording, screenshots and save copies (`jogar.bat` calls it) | Nativ `.venv` |
+| `tools\phase2_reseed.ps1` | Analyze, recompile and build again after a missed function lands in `seeds.txt` | Nativ `.venv` |
+| `tools\runner.ps1` | Restricted job queue for the `phase2_*` probes (`jobs\<name>.json`, D19) | Windows PowerShell 5.1 |
+| `tools\phase2_syntax_check.ps1` | Parses every script; the CI runs it | Windows PowerShell 5.1 |
+| `tools\ppm2png.py` | PPM to PNG for the captures (`phase2_play_manual.ps1` uses it; a failure is now printed as a warning) | Python, standard library only |
+| `tools\shotdiff.py` | Pixel difference between two shot folders (A/B runs) | Python **with Pillow** (`pip install pillow`; not needed to play) |
+| `tools\callsites.py` | Static call-site probe of the first spike (D8) | Python with Capstone; paths of the Linux VM |
