@@ -2,7 +2,7 @@
 
 **Alvo:** Sly Cooper: Thieves in Time (PS Vita, PCSA00068 US). O objetivo é uma build nativa para PC por recompilação estática com o Project Nativ (`TheLostPantheon/nativ`).
 **Ferramenta:** só o Nativ. Nenhum pipeline paralelo está no escopo.
-**Raiz:** `C:\Users\Goto\Documents\sly4_pc`. Fica isolada de `sly2_pc`.
+**Raiz:** `<raiz do repositório>` (a pasta deste projeto). Fica isolada de `sly2_pc`.
 
 ## Resultado central
 Este projeto não mede horas jogadas. Mede até onde o Sly 4 chega no pipeline do Nativ e mede o custo de cada bloqueio. Os resultados principais são:

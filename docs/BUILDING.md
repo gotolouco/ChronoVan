@@ -47,6 +47,10 @@ git apply --ignore-whitespace ..\..\patches\touch_hotkey\touch_hotkey.diff
 git apply --ignore-whitespace ..\..\patches\diag\skip_fprog.diff   # optional, diagnostic only
 ```
 
+The three patches above are the incremental form. `patches\shadow_build\shadow_build.patch` is the same F32M and touch hotkey edits plus the atlas edits (D52) as one cumulative diff: apply it **instead of** `f32m` and `touch_hotkey`, never with them. `patches\bugmark_f11` and `patches\diag_effects` go on top of it, in that order (`diag_effects` already contains `skip_fprog`).
+
+`tools\phase2_build_shadow.ps1` does this for the shadow build: it restores the base sources of the five patched files from commit `1707e50`, applies `shadow_build.patch`, builds into `out\PCSA00068_shadow` and puts your working files back afterwards. It needs `git` on the PATH (2.23 or later, for `git restore`).
+
 `--ignore-whitespace` covers CRLF checkouts. Check with `git apply --check` first. Do **not** apply
 `patches\vm_chunk_commit` on Windows; it is only for a low-memory Linux VM under Wine.
 

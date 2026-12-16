@@ -12,7 +12,7 @@ its own licence text there. Versions are the ones pinned by the Nativ checkout u
 | Project | [Project Nativ](https://github.com/TheLostPantheon/nativ) |
 | Author | TheLostPantheon, with contributors listed in its `CONTRIBUTORS.md` |
 | Licence | GNU GPL, version 2 or (at your option) any later version |
-| Use here | Static recompiler, runtime and pipeline. The files in `patches/` are diffs against Nativ sources and are distributed under the same licence. `tools/patches/*/orig/` holds unmodified copies of the patched Nativ files for rollback. |
+| Use here | Static recompiler, runtime and pipeline. The files in `patches/` are diffs against Nativ sources and are distributed under the same licence. The repository distributes only these `.patch` / `.diff` files, never full copies of Nativ source files: the unmodified rollback copies (`tools/patches/*/orig/`, `*/clean/`) stay on the author's disk and are ignored by git. |
 
 ## Runtime libraries (linked into `game_host.exe`)
 
