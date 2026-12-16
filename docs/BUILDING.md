@@ -128,4 +128,4 @@ Do not play while `tools\runner.ps1` is running a job: only one `game_host.exe` 
 | `tools\phase2_syntax_check.ps1` | Parses every script; the CI runs it | Windows PowerShell 5.1 |
 | `tools\ppm2png.py` | PPM to PNG for the captures (`phase2_play_manual.ps1` uses it; a failure is now printed as a warning) | Python, standard library only |
 | `tools\shotdiff.py` | Pixel difference between two shot folders (A/B runs) | Python **with Pillow** (`pip install pillow`; not needed to play) |
-| `tools\callsites.py` | Static call-site probe of the first spike (D8) | Python with Capstone; paths of the Linux VM |
+| `tools\archive\callsites.py` | Static call-site probe of the first spike (D8), archived | Python with Capstone; paths of the Linux VM |
