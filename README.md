@@ -128,6 +128,8 @@ powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -WithSave
 | [patches/README.md](patches/README.md) | What each runtime patch does |
 | [DECISIONS.md](DECISIONS.md) · [VITA_PROJECT_STATE.md](VITA_PROJECT_STATE.md) | Decision log and phase state |
 
+Questions that are not bugs go to [Discussions](https://github.com/gotolouco/ChronoVan/discussions). Bugs: open an issue with the *Bug report* template.
+
 ## Credits
 
 - **[Project Nativ](https://github.com/TheLostPantheon/nativ)** by **TheLostPantheon** and its contributors: the
