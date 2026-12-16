@@ -1,0 +1,24 @@
+{
+  "base": "1707e5053045694b11986464cfa5819efdcf0e70",
+  "order": ["f32m", "touch_hotkey", "diag", "shadow_build", "bugmark_f11", "diag_effects"],
+  "rules": [
+    { "patch": "shadow_build", "replaces": ["f32m", "touch_hotkey"] },
+    { "patch": "diag_effects", "requires": ["shadow_build", "bugmark_f11"], "contains": ["diag"] },
+    { "patch": "vm_chunk_commit", "onlyOn": "wine" }
+  ],
+  "files": {
+    "f32m": "f32m/f32m.diff",
+    "touch_hotkey": "touch_hotkey/touch_hotkey.diff",
+    "diag": "diag/skip_fprog.diff",
+    "shadow_build": "shadow_build/shadow_build.patch",
+    "bugmark_f11": "bugmark_f11/bugmark_f11.patch",
+    "diag_effects": "diag_effects/diag_effects.patch",
+    "vm_chunk_commit": "vm_chunk_commit/win32_chunk_commit.patch"
+  },
+  "sets": {
+    "f32m": ["f32m"],
+    "hotkey": ["f32m", "touch_hotkey"],
+    "shadow": ["shadow_build"],
+    "diag": ["shadow_build", "bugmark_f11", "diag_effects"]
+  }
+}
