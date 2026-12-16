@@ -3,7 +3,8 @@
    powershell -ExecutionPolicy Bypass -File tools\collect-diagnostics.ps1
  The ZIP (out\diag_<stamp>.zip) holds: session.log and the *.json reports of the game folder, the GPU / driver and CPU names,
  the SHA-256 of the play build's game_host.exe (the build with status "play" in builds.json) and tools\nativ.lock.
- No save, no screenshot and no game file goes into it. Read it before you attach it: session.log can show local paths.
+ No save, no screenshot and no game file goes into it. Your home folder in the text files is replaced by %USERPROFILE%;
+ read the ZIP before you attach it anyway.
 #>
 . "$PSScriptRoot\lib\common.ps1"
 $root = Assert-Project
@@ -20,6 +21,15 @@ if ($play.Count -gt 0) {
   if (Test-Path $exe) { ($play[0].name + ' ' + (Get-FileHash $exe -Algorithm SHA256).Hash) | Out-File (Join-Path $tmp 'build.txt') -Encoding utf8 }
 }
 Copy-Item (Join-Path $root 'tools\nativ.lock') $tmp
+# local paths: the home folder (with your user name) becomes %USERPROFILE% in every text file, in both slash forms
+$homeB = $env:USERPROFILE.TrimEnd('\'); $homeF = $homeB.Replace('\', '/')
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+Get-ChildItem $tmp -File | Where-Object { @('.log', '.json', '.txt', '.lock') -contains $_.Extension.ToLower() } | ForEach-Object {
+  $t = [IO.File]::ReadAllText($_.FullName)
+  $t2 = [regex]::Replace($t, [regex]::Escape($homeB), '%USERPROFILE%', 'IgnoreCase')
+  $t2 = [regex]::Replace($t2, [regex]::Escape($homeF), '%USERPROFILE%', 'IgnoreCase')
+  if ($t2 -ne $t) { [IO.File]::WriteAllText($_.FullName, $t2, $utf8) }
+}
 New-Item -ItemType Directory -Force (Split-Path -Parent $out) | Out-Null
 Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $out
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
