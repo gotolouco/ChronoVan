@@ -1,0 +1,9 @@
+{
+  "builds": [
+    { "name": "PCSA00068_seed1",  "purpose": "rollback, no runtime patches", "status": "archived" },
+    { "name": "PCSA00068_f32m",   "purpose": "F32M decode",                  "status": "supported" },
+    { "name": "PCSA00068_hotkey", "purpose": "f32m + F3/L3",                 "status": "supported" },
+    { "name": "PCSA00068_shadow", "purpose": "atlas + f32m + hotkey",        "status": "play", "supersedes": ["PCSA00068_f32m", "PCSA00068_hotkey"] },
+    { "name": "PCSA00068_diag",   "purpose": "diagnostics",                  "status": "diag" }
+  ]
+}
