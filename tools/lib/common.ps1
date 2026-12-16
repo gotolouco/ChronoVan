@@ -1,0 +1,85 @@
+# Shared helpers for the tools\ scripts. Dot-source it: . (Join-Path $PSScriptRoot 'lib\common.ps1')
+# Compatible with Windows PowerShell 5.1 (runner, jogar.bat and CI use 5.1).
+Set-StrictMode -Version Latest
+
+$script:Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+
+function Assert-Project {
+    if (-not (Test-Path (Join-Path $script:Root 'project.psd1')) -or
+        -not (Test-Path (Join-Path $script:Root '.chronovan'))) {
+        throw "not the ChronoVan root: $script:Root"
+    }
+    $script:Cfg = Import-PowerShellDataFile (Join-Path $script:Root 'project.psd1')
+    if (-not $script:Cfg.TitleId) { throw 'project.psd1 has no TitleId' }
+
+    # full paths are resolved here, never in the .psd1
+    $lib = Join-Path $env:LOCALAPPDATA $script:Cfg.LibraryLeaf
+    $script:P = @{
+        Root       = $script:Root
+        NativPath  = Join-Path $script:Root $script:Cfg.NativPath
+        Library    = $lib
+        RecompDir  = Join-Path $lib (Join-Path 'decrypted' (Join-Path $script:Cfg.TitleId 'recomp'))
+        PackPath   = Join-Path $lib (Join-Path 'packs' (Join-Path $script:Cfg.TitleId 'pack.toml'))
+        SaveDir    = Join-Path $script:Root $script:Cfg.SaveDir
+        LogDir     = Join-Path $script:Root $script:Cfg.LogDir
+        BuildsFile = Join-Path $script:Root $script:Cfg.BuildsFile
+    }
+    return $script:Root
+}
+
+function Get-Python {
+    $c = @((Join-Path $script:P.NativPath '.venv\Scripts\python.exe'),
+           (Join-Path $script:P.Root '.venv\Scripts\python.exe')) |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $c) { throw 'no .venv python found (see docs/BUILDING.md section 3)' }
+    return $c
+}
+
+function Assert-NativLock {
+    # tools\nativ.lock is key=value (E-13), not a .psd1, so it is read with ConvertFrom-StringData
+    $lock = ConvertFrom-StringData (Get-Content (Join-Path $script:P.Root 'tools\nativ.lock') -Raw -ErrorAction Stop)
+    if (-not $lock['Commit']) { throw 'tools\nativ.lock has no Commit' }
+    $out = & git -C $script:P.NativPath rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $out) { throw "cannot read the Nativ commit in $($script:P.NativPath) (git missing, or not a checkout)" }
+    $head = "$out".Trim()
+    if ($head -ne $lock['Commit']) { throw "Nativ is at $head, the lock requires $($lock['Commit'])" }
+}
+
+function Get-Build {
+    param([Parameter(Mandatory)][string]$Name)
+    $b = (Get-Content $script:P.BuildsFile -Raw | ConvertFrom-Json).builds |
+        Where-Object { $_.name -eq $Name }
+    if (-not $b) { throw "unknown build: $Name" }
+    return $b
+}
+
+function Use-Build {
+    param([Parameter(Mandatory)][string]$Name)
+    $null = Get-Build $Name
+    $src = Join-Path $script:P.Root "out\$Name"
+    if (-not (Test-Path $src)) { throw "missing build: $src" }
+    New-Item -ItemType Directory -Force $script:P.RecompDir | Out-Null
+    Copy-Item (Join-Path $src '*') $script:P.RecompDir -Force -ErrorAction Stop
+}
+
+function Invoke-Stage {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string[]]$StageArgs,
+        [hashtable]$Env = @{}
+    )
+    $log = Join-Path $script:P.LogDir "20_$Name.log"
+    $t0 = Get-Date
+    foreach ($k in $Env.Keys) { Set-Item "env:$k" $Env[$k] }
+    Push-Location $script:P.NativPath
+    try {
+        & (Get-Python) 'pipeline\vitarecomp.py' @StageArgs *> $log
+        $rc = $LASTEXITCODE
+    } finally {
+        Pop-Location
+        foreach ($k in $Env.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
+    }
+    "$Name`t$([int]((Get-Date) - $t0).TotalSeconds)s`texit=$rc" |
+        Add-Content (Join-Path $script:P.LogDir '20_stage_times.tsv')
+    if ($rc -ne 0) { throw "stage $Name failed (exit $rc), see $log" }
+}
