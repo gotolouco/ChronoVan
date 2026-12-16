@@ -1,0 +1,72 @@
+diff --git a/runtime/gfx/gfx_soft.c b/runtime/gfx/gfx_soft.c
+index e373849..1ae7811 100644
+--- a/runtime/gfx/gfx_soft.c
++++ b/runtime/gfx/gfx_soft.c
+@@ -2513,8 +2513,13 @@ void gfx_soft_end_scene(void) {
+ 	if (scene_depth && scene_target.ds_data && scene_target.ds_force_store) depth_store_to_guest(scene_depth, &scene_target);
+ }
+ 
++/* a one-time shot on request (window.c's F11 bug mark): the name comes with it, the next present writes it (the GPU path syncs guest memory for it
++ * too: gfx_soft_shot_due) and the request is cleared. The name is set before the flag, so a present on another thread never sees a half-set one. */
++static volatile int shot_req; static char shot_req_name[128];
++void gfx_soft_shot_request(const char *name) { snprintf(shot_req_name, sizeof shot_req_name, "%s", name); shot_req = 1; }
+ static void shot(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch) {
+-	char name[64]; snprintf(name, sizeof name, "shot_%05llu.ppm", (unsigned long long)frame);
++	char name[128]; snprintf(name, sizeof name, "shot_%05llu.ppm", (unsigned long long)frame);
++	if (shot_req) { snprintf(name, sizeof name, "%s", shot_req_name); shot_req = 0; }
+ 	FILE *f = fopen(name, "wb");
+ 	if (!f) return;
+ 	fprintf(f, "P6\n%u %u\n255\n", w, h);
+@@ -2525,7 +2530,7 @@ static void shot(uint32_t base, uint32_t w, uint32_t h, uint32_t pitch) {
+ static int shot_window(void) { return (long)frame >= shot_from && (shot_to < 0 || (long)frame <= shot_to); }
+ /* the frames written: every RECOMP_SHOT-th in the window, and the RECOMP_SHOT_LAST frame the test reads whether the series lands
+  * on it or not (SHOT_EVERY=60 with TEST_FRAMES=5800 exited at 5800 without its shot, and the test failed: "no frame 5800") */
+-static int shot_due(void) { return (shot_every && frame % shot_every == 0 && shot_window()) || (shot_last >= 0 && (long)frame >= shot_last); }
++static int shot_due(void) { return shot_req || (shot_every && frame % shot_every == 0 && shot_window()) || (shot_last >= 0 && (long)frame >= shot_last); }
+ int gfx_soft_shot_due(void) { init(); return shot_due(); }   /* will this present write a RECOMP_SHOT? (gfx_gpu.c syncs guest memory only then) */
+ int gfx_soft_skip_window;   /* set by gfx_gpu.c when it has shown the frame itself */
+ void gfx_soft_present(uint32_t base, uint32_t width, uint32_t height, uint32_t pitch, uint32_t format) {
+diff --git a/runtime/ui/overlay.cpp b/runtime/ui/overlay.cpp
+index 6de8fd9..808c6f3 100644
+--- a/runtime/ui/overlay.cpp
++++ b/runtime/ui/overlay.cpp
+@@ -278,6 +278,7 @@ static const char *const g_shortcuts[][3] = {
+ 	{"Resolution: 1\u00d7 to 6\u00d7", "F2", "\u2014"},
+ 	{"The rear camera's lamp", "F7", "\u2014"},
+ 	{"Quick tap on the front panel (Binocucom icon; RECOMP_TOUCH_HOTKEY)", "F3", "L3"},
++	{"Bug mark: screenshot of this frame, and a save copy via tools\\phase2_play_manual.ps1", "F11", "\u2014"},
+ 	{"Capture a frame (to captures/)", "F12", "\u2014"},
+ 	{"Mark the log (for a bug report: \"that just happened\")", "F5", "\u2014"},
+ 	{"Recentre the gyro", "\u2014", "R3"},
+diff --git a/runtime/ui/window.c b/runtime/ui/window.c
+index 6d6554b..12dd8d7 100644
+--- a/runtime/ui/window.c
++++ b/runtime/ui/window.c
+@@ -469,6 +469,19 @@ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v;
+  * lower left of the front screen. RECOMP_TOUCH_HOTKEY=x,y (front panel 1920x1088) moves the point; the default 124,1040 is that icon's centre.
+  * It rides the mouse's contact (touch_*, hold_mouse[0]), so the game reads it at least once and it lasts TOUCH_MIN_US.
+  * shortcut: one point per run, not a per-title table; upgrade if a title needs two. */
++/* F11, the bug mark: a one-time screenshot of this frame (named with the local date and time and the frame) and a bug_<stamp>.mark file beside it.
++ * The save folder's copy is made by tools\phase2_play_manual.ps1's helper, which watches for the mark: the host cannot make the game save, so that
++ * copy is the game's last save at this moment (D42). */
++static void bug_mark(void) {
++	time_t t = time(0); struct tm lt; localtime_r(&t, &lt);
++	char stamp[32]; strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S", &lt);
++	extern uint64_t display_frames(void); extern void gfx_soft_shot_request(const char *name);
++	char shot[128], mark[96]; snprintf(shot, sizeof shot, "bug_%s_f%llu.ppm", stamp, (unsigned long long)display_frames()); snprintf(mark, sizeof mark, "bug_%s.mark", stamp);
++	gfx_soft_shot_request(shot);
++	FILE *f = fopen(mark, "w"); if (f) { fprintf(f, "%s\n%s\n", stamp, shot); fclose(f); }
++	fprintf(stderr, "bug mark %s: screenshot %s (F11)\n", stamp, shot);
++	overlay_toast("Bug marked: screenshot and save copy (F11)", 3.0);
++}
+ static void quick_tap(void) {
+ 	static int px = -1, py;
+ 	if (px < 0) {
+@@ -1195,6 +1208,7 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 				if (window_f9) window_f9(); else fprintf(stderr, "F9: count windows need the verify build (vitarecomp build <title> verify)\n");
+ 			}
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F8) raw_look_toggle();   /* the experimental raw mouse look (hooks.c) */
++			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F11) bug_mark();   /* screenshot and save copy for a bug report (D42) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F3) quick_tap();   /* a tap on the Binocucom icon (RECOMP_TOUCH_HOTKEY) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F4) { extern void gfx_gpu_fsr_toggle(void); gfx_gpu_fsr_toggle(); }   /* FSR 3.1 anti-aliasing off and on, live (RECOMP_FSR: gfx_gpu.c) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) { extern void camera_light_toggle(void); camera_light_toggle(); }   /* the rear camera's lamp (camera.c: Uncharted's hold-it-to-the-light puzzles) */

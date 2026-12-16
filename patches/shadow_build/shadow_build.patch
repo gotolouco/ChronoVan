@@ -1,0 +1,126 @@
+diff --git a/runtime/debug/gfx_coverage.c b/runtime/debug/gfx_coverage.c
+index c1c23ac..93ea59b 100644
+--- a/runtime/debug/gfx_coverage.c
++++ b/runtime/debug/gfx_coverage.c
+@@ -104,7 +104,7 @@ static const char *tex_base_name(uint32_t b) {
+ }
+ /* gfx_soft.c's texel_raw decodes these (gfx_gpu.c uploads through the same decoder) */
+ static int tex_base_supported(uint32_t b) {
+-	static const uint8_t ok[] = {0x00, 0x02, 0x04, 0x05, 0x07, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x11, 0x12, 0x15, 0x1a, 0x1b, 0x9a, 0x90, 0x91, 0x92, 0x98, 0x99, 0x85, 0x86, 0x87, 0x88, 0x80, 0x81, 0x82, 0x83, 0x94, 0x95};
++	static const uint8_t ok[] = {0x00, 0x02, 0x04, 0x05, 0x07, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x11, 0x12, 0x13, 0x15, 0x1a, 0x1b, 0x9a, 0x90, 0x91, 0x92, 0x98, 0x99, 0x85, 0x86, 0x87, 0x88, 0x80, 0x81, 0x82, 0x83, 0x94, 0x95};
+ 	for (size_t i = 0; i < sizeof ok; i++) if (ok[i] == b) return 1;
+ 	return 0;
+ }
+diff --git a/runtime/gfx/gfx_gpu.c b/runtime/gfx/gfx_gpu.c
+index 6d364ff..161cfc8 100644
+--- a/runtime/gfx/gfx_gpu.c
++++ b/runtime/gfx/gfx_gpu.c
+@@ -4107,7 +4107,9 @@ static int view_mapping(uint32_t tgt_addr, uint32_t tgt_stride, uint32_t tgt_w,
+ 		uint64_t end = (uint64_t)u->off_bytes + ((uint64_t)(tex->height - 1) * u->tex_stride + tex->width) * tex_bpp;
+ 		return past_end || end <= (uint64_t)tgt_stride * tgt_h * tgt_bpp + tgt_bpp;   /* +1 pixel: a byte view at +4 of an F32F32 target ends one word past it (the shader clamps that read) */
+ 	}
+-	if (u->off_bytes || tex->height > tgt_h || tex_bpp != tgt_bpp) return 0;
++	/* a tiled texture over a tiled surface of the same stride at a whole number of 32-row tile rows: srcpix's linear byte arithmetic lands on (x, y + rows), which is the tiled address too (D52) */
++	const uint32_t rowb = tgt_stride * tgt_bpp, tile_rows_ok = layout == 2 && tgt_type == 1 && rowb && u->off_bytes && u->off_bytes % (32u * rowb) == 0 && (uint64_t)u->off_bytes / rowb + tex->height <= tgt_h;
++	if ((u->off_bytes && !tile_rows_ok) || tex->height > tgt_h || tex_bpp != tgt_bpp) return 0;
+ 	if (layout == 2 && tgt_type == 1 && ((tex->width + 31u) & ~31u) == tgt_stride) { u->tex_stride = tgt_stride; return 1; }   /* the same 32x32 tiling (the target's width here is its stride, a whole number of tiles): identity */
+ 	if (layout == 1 && tgt_type == 2 && tex->width == tgt_w) { u->tex_stride = tgt_stride; return 1; }   /* the same Morton order over the same square */
+ 	return 0;
+@@ -4229,12 +4231,13 @@ static TexEntry *target_view(const GfxTexture *tex, TargetEntry **exact) {
+ 		te2->sampled = 1;
+ 	}
+ 	const int x8u24 = (tex->format & 0xff000000u) == 0x15000000u;
++	const int f32m = (tex->format & 0xff000000u) == 0x13000000u;   /* an F32M texture over a 32-bit float depth surface (the shadow atlas, D49-D52) */
+ 	for (int i = 0; i < MAXDEPTHG; i++) {   /* the newest depth surface starting at the texture (an X8U24 one: or in its first two sample rows, the next sample of an MSAA surface's pixel -- Killzone reads its 4X pass's depth at +0 and +4) */
+-		DepthEntry *de = &depthsg[i]; if (!de->tex || (de->key != tex->data && !(x8u24 && tex->data > de->key && tex->data - de->key < 8u * de->ds_stride))) continue;
++		DepthEntry *de = &depthsg[i]; if (!de->tex || (de->key != tex->data && !(x8u24 && tex->data > de->key && tex->data - de->key < 8u * de->ds_stride) && !(f32m && de->fmt == 0x00044000u && tex->data > de->key && (uint64_t)(tex->data - de->key) < 4ull * de->ds_stride * de->h))) continue;
+ 		if (!dbest || de->gen > dbest->gen) dbest = de;
+ 	}
+ 	int d16 = dbest && dbest->fmt == 0x02444000u;   /* a D16 surface, read back as a U16 texture (Unit 13's shadow atlas) */
+-	if (dbest && (tex->format & 0xff000000u) != (d16 ? 0x09000000u : 0x15000000u)) dbest = 0;   /* only an X8U24 (or, of D16, a U16) texture reads a depth surface; a scratch depth over a colour target's memory (Unit 13's final pass, never stored) doesn't make that memory depth */
++	if (dbest && !(f32m && dbest->fmt == 0x00044000u) && (tex->format & 0xff000000u) != (d16 ? 0x09000000u : 0x15000000u)) dbest = 0;   /* only an X8U24 (or, of D16, a U16) texture reads a depth surface; a scratch depth over a colour target's memory (Unit 13's final pass, never stored) doesn't make that memory depth */
+ 	if (!best && !dbest) return 0;   /* (after the filter: a depth surface it ruled out, with no colour target here, went on to read best->kind of a null best -- Uncharted, right after an F2 had dropped every target) */
+ 	int ex = best && best->addr == tex->data && (best->kind == TK_U8 || best->kind == TK_U8S) && (best->format & 0xF1800000u) == 0 && ((best->format >> 20) & 3) == 0
+ 	         && (tex->format & ~0x30000u) == 0x0c000000u && ((tex->u_mode >> 4) & 3) == 0 && tex->width == best->width && tex->height == best->height;   /* (the texture's gamma bits aside: the shader's sRGB masks handle them) */
+diff --git a/runtime/gfx/gfx_soft.c b/runtime/gfx/gfx_soft.c
+index 07c85ac..e373849 100644
+--- a/runtime/gfx/gfx_soft.c
++++ b/runtime/gfx/gfx_soft.c
+@@ -752,7 +752,7 @@ static void apply_swizzle(uint32_t format, int ncomp, float o[4]) {
+ /* which swizzle family a texture base format's components take (1: the SWIZZLE1 modes, 4: the
+  * SWIZZLE4 ones), 0 for formats whose components are placed by the decode itself */
+ static int swizzle_ncomp(uint32_t base) {
+-	return base == 0x00000000u || base == 0x01000000u || base == 0x09000000u || base == 0x0a000000u || base == 0x0b000000u || base == 0x12000000u || base == 0x88000000u ? 1
++	return base == 0x00000000u || base == 0x01000000u || base == 0x09000000u || base == 0x0a000000u || base == 0x0b000000u || base == 0x12000000u || base == 0x13000000u || base == 0x88000000u ? 1
+ 	     : base == 0x0c000000u || base == 0x0d000000u || base == 0x1b000000u || base == 0x02000000u || base == 0x04000000u || (base >= 0x85000000u && base <= 0x87000000u)
+ 	       || base == 0x94000000u || base == 0x95000000u ? 4   /* (P4 / P8: their palette entries are U8U8U8U8, placed as its bytes are) */
+ 	     : base == 0x98000000u || base == 0x99000000u ? 3 : 0;
+@@ -915,7 +915,7 @@ static void texel(const GfxTexture *t, float u, float v, float out[4]) {
+ static uint32_t tex_bytes_per_texel(uint32_t base) {
+ 	switch (base) {
+ 	case 0x1b000000u: return 8;                                                           /* F16F16F16F16 */
+-	case 0x0c000000u: case 0x0d000000u: case 0x15000000u: case 0x9a000000u: case 0x12000000u:
++	case 0x0c000000u: case 0x0d000000u: case 0x15000000u: case 0x9a000000u: case 0x12000000u: case 0x13000000u:
+ 	case 0x11000000u: case 0x1a000000u: return 4;                                          /* *8U8U8U8/S8S8S8S8/X8U24/U2F10F10F10/F32/F16F16/F11F11F10 */
+ 	case 0x05000000u: case 0x09000000u: case 0x0a000000u: case 0x0b000000u: case 0x07000000u:
+ 	case 0x02000000u: case 0x04000000u: return 2;                                          /* U5U6U5/U16/S16/F16/U8U8/U4U4U4U4/U1U5U5U5 */
+@@ -1177,7 +1177,7 @@ static void texel_raw(const GfxTexture *t, float u, float v, float out[4]) {
+ 		float f = (int16_t)RD16(at + 2 * texel_index(t, x, y)) / 32767.f; out[0] = f < -1 ? -1 : f; out[1] = out[2] = 0; out[3] = 1;
+ 	} else if (base == 0x0b000000u) {    /* F16 */
+ 		out[0] = half_to_float_soft(RD16(at + 2 * texel_index(t, x, y))); out[1] = out[2] = 0; out[3] = 1;
+-	} else if (base == 0x12000000u) {    /* F32 */
++	} else if (base == 0x12000000u || base == 0x13000000u) {    /* F32 (and F32M, decoded as F32: D27 experiment) */
+ 		uint32_t p = RD32(at + 4 * texel_index(t, x, y)); memcpy(&out[0], &p, 4); out[1] = out[2] = 0; out[3] = 1;
+ 	} else if (base == 0x07000000u) {    /* U8U8: two components, R then G */
+ 		uint16_t p = RD16(at + 2 * texel_index(t, x, y)); out[0] = (p & 0xff) / 255.f; out[1] = (p >> 8) / 255.f; out[2] = 0; out[3] = 1;
+diff --git a/runtime/ui/overlay.cpp b/runtime/ui/overlay.cpp
+index 276150e..6de8fd9 100644
+--- a/runtime/ui/overlay.cpp
++++ b/runtime/ui/overlay.cpp
+@@ -277,6 +277,7 @@ static const char *const g_shortcuts[][3] = {
+ 	{"On-screen stats: off, FPS, full", "F1", "\u2014"},
+ 	{"Resolution: 1\u00d7 to 6\u00d7", "F2", "\u2014"},
+ 	{"The rear camera's lamp", "F7", "\u2014"},
++	{"Quick tap on the front panel (Binocucom icon; RECOMP_TOUCH_HOTKEY)", "F3", "L3"},
+ 	{"Capture a frame (to captures/)", "F12", "\u2014"},
+ 	{"Mark the log (for a bug report: \"that just happened\")", "F5", "\u2014"},
+ 	{"Recentre the gyro", "\u2014", "R3"},
+diff --git a/runtime/ui/window.c b/runtime/ui/window.c
+index 24f7e93..6d6554b 100644
+--- a/runtime/ui/window.c
++++ b/runtime/ui/window.c
+@@ -465,6 +465,18 @@ int window_touch_contacts(int port, int *keys, int *xs, int *ys, int max) {
+ 	return n;
+ }
+ static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
++/* One press = one tap on a fixed front panel point (F3, and L3 on a controller): Thieves in Time opens Sly's Binocucom by touching its icon at the
++ * lower left of the front screen. RECOMP_TOUCH_HOTKEY=x,y (front panel 1920x1088) moves the point; the default 124,1040 is that icon's centre.
++ * It rides the mouse's contact (touch_*, hold_mouse[0]), so the game reads it at least once and it lasts TOUCH_MIN_US.
++ * shortcut: one point per run, not a per-title table; upgrade if a title needs two. */
++static void quick_tap(void) {
++	static int px = -1, py;
++	if (px < 0) {
++		const char *e = getenv("RECOMP_TOUCH_HOTKEY"); int a, b;
++		if (e && sscanf(e, "%d,%d", &a, &b) == 2) { px = clampi(a, 0, 1919); py = clampi(b, 0, 1087); } else { px = 124; py = 1040; }
++	}
++	touch_x = px; touch_y = py; touch_down = 1; hold_down(&hold_mouse[0]); hold_release(&hold_mouse[0]);
++}
+ static int touchpad_active(void) { for (int i = 0; i < TP_FINGERS; i++) if (tp_down[i]) return 1; return 0; }
+ /* everything gamepad touch holds, let go: the menu opened, or the pad went away */
+ static void gamepad_touch_release(void) {
+@@ -1015,6 +1027,7 @@ static void pad_input(SDL_Gamepad *pad, int in, int dn) {
+ 		if (!dn) buttons &= ~CROSS;            /* (a Cross pressed before the pair, let go after) */
+ 	} else {
+ 		if (a == PBA_R3 && dn) motion_recenter();   /* R3 (the Vita has no stick clicks): the gyro's heading becomes straight ahead */
++		if (a == PBA_L3 && dn && !display_pstv_looked()) quick_tap();   /* L3 likewise, where the title has no PS TV L3: the quick tap (F3) */
+ 		if (dn) buttons |= pad_action_bit(a); else buttons &= ~pad_action_bit(a);
+ 	}
+ }
+@@ -1182,6 +1195,7 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 				if (window_f9) window_f9(); else fprintf(stderr, "F9: count windows need the verify build (vitarecomp build <title> verify)\n");
+ 			}
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F8) raw_look_toggle();   /* the experimental raw mouse look (hooks.c) */
++			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F3) quick_tap();   /* a tap on the Binocucom icon (RECOMP_TOUCH_HOTKEY) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F4) { extern void gfx_gpu_fsr_toggle(void); gfx_gpu_fsr_toggle(); }   /* FSR 3.1 anti-aliasing off and on, live (RECOMP_FSR: gfx_gpu.c) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) { extern void camera_light_toggle(void); camera_light_toggle(); }   /* the rear camera's lamp (camera.c: Uncharted's hold-it-to-the-light puzzles) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F2) { extern void gfx_gpu_render_scale_cycle(void); gfx_gpu_render_scale_cycle(); }   /* the GPU backend's internal resolution, 1x -> 2x -> ... -> 6x, from the next frame */

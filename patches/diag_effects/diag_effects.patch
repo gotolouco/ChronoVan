@@ -1,0 +1,588 @@
+diff --git a/runtime/gfx/gfx_gpu.c b/runtime/gfx/gfx_gpu.c
+index 161cfc8..f288783 100644
+--- a/runtime/gfx/gfx_gpu.c
++++ b/runtime/gfx/gfx_gpu.c
+@@ -3323,6 +3323,7 @@ void gfx_gpu_frame_queued(void) {
+ 	mv_best = 0; mv_best_n = 0;
+ 	mv_frame_end(); mv_qframe++;
+ }
++static int shrt_on(void); static void shrt_scene(const GfxTarget *t); static void shrt_dump_view(TexEntry *v);   /* RECOMP_LOG_SHADOWRT (defined before gfx_gpu_draw) */
+ void gfx_gpu_begin_scene(const GfxTarget *t) {
+ 	scene_open = 1; scene_thread = pthread_self();
+ 	gfx_soft_use_interp();   /* the CPU fallback and check reference run the real shaders */
+@@ -3344,6 +3345,7 @@ void gfx_gpu_begin_scene(const GfxTarget *t) {
+ 	batch_flush("scene begun without an end");   /* normally empty: gfx_gpu_end_scene flushed (targets and depth surfaces may be evicted below) */
+ 	vis_complete(0);   /* visibility counters the GPU has finished: into guest memory */
+ 	scene_target = *t;
++	if (shrt_on()) shrt_scene(t);
+ 	fgv_last = t->data;   /* (frame generation's motion goes with the frame drawn here last: fgv_snapshot) */
+ 	scene_hud = hud_scene(t->data); scene_disp_draws = 0;
+ 	static int no_depth_only = -1; if (no_depth_only < 0) no_depth_only = getenv("RECOMP_GPU_NO_DEPTH_ONLY") != 0;   /* RECOMP_GPU_NO_DEPTH_ONLY=1: depth-only scenes on the software path, as before */
+@@ -4275,10 +4277,11 @@ static TexEntry *target_view(const GfxTexture *tex, TargetEntry **exact) {
+ 				SDL_GPUTexture *src = dbest->stored_ok ? dbest->stored : dbest->tex; const uint64_t zg = dbest->stored_ok ? dbest->stored_zgen : dbest->zgen;   /* (memory: the last stored scene's) */
+ 				if (v->view_src != dbest || v->view_gen != zg || !v->view_depth) {
+ 					if (trace_sync()) fprintf(stderr, "gpu trace: view of depth %#x %ux%u for texture %#x fmt %#x %ux%u u%#x (rebuilt%s)\n", dbest->key, dbest->w, dbest->h, tex->data, tex->format, tex->width, tex->height, tex->u_mode, dbest->stored_ok ? ", stored" : "");
+-					if (view_render(v, src, 1, &u)) { v->view_src = dbest; v->view_gen = zg; v->view_depth = 1; } else v = 0;
++					if (view_render(v, src, 1, &u)) { v->view_src = dbest; v->view_gen = zg; v->view_depth = 1; if (shrt_on() && f32m) shrt_dump_view(v); } else v = 0;
+ 				}
+ 				if (v) return v;
+ 			}
++			if (shrt_on() && f32m) fprintf(stderr, "shadowrt: F32M texture %#x: depth surface %#x refused (gpu_newer %d, view_mapping off %#x stride %u h %u type %d)\n", tex->data, dbest->key, dbest->gpu_newer, tex->data - dbest->key, dbest->ds_stride, dbest->h, dbest->type);
+ 			if (trace_sync()) fprintf(stderr, "gpu trace: no view of depth %#x %ux%u (gpu newer %d, gen %llu) for texture %#x fmt %#x %ux%u u%#x: decoded from guest memory\n", dbest->key, dbest->w, dbest->h, dbest->gpu_newer, (unsigned long long)dbest->gen, tex->data, tex->format, tex->width, tex->height, tex->u_mode);
+ 		} else if (best) {
+ 			/* a raw-word target holds its two words as an F32F32 target does (R32G32): read as bytes by the same view
+@@ -4909,6 +4912,54 @@ static void batch_flush_body(const char *why) {
+ 	t_flush += us_now() - t0; t_total += us_now() - t0;
+ }
+ 
++/* D48 diagnostics, all off by default: RECOMP_GPU_SKIP_KEY / RECOMP_GPU_DUMP_KEY take <fprog>:<tex0> pairs in hex, comma separated;
++ * RECOMP_GPU_KEY_LIST=<present count> lists every draw of that present. See DECISIONS.md D48. */
++static int key_match(const char *list, const GfxDraw *d) {
++	if (!list) return 0;
++	uint32_t t0 = d->tex[0].data;
++	for (const char *q = list; *q; ) { char *qe; unsigned long f = strtoul(q, &qe, 16); if (qe == q || *qe != ':') break;
++		char *qe2; unsigned long t = strtoul(qe + 1, &qe2, 16);
++		if ((uint32_t)f == d->fprog && (uint32_t)t == t0) return 1;
++		q = *qe2 == ',' ? qe2 + 1 : qe2; }
++	return 0;
++}
++static void dump_words(const char *what, uint32_t addr, int n) {
++	if (!addr) return;
++	fprintf(stderr, "  %s at %#x:", what, addr);
++	for (int i = 0; i < n; i++) { uint32_t w = RD32(addr + 4 * i); float f; memcpy(&f, &w, 4); fprintf(stderr, "%s%08x(%g)", i % 4 ? " " : "\n    ", w, f); }
++	fprintf(stderr, "\n");
++}
++static void gfx_dump_draw(const GfxDraw *d, uint32_t frame) {
++	fprintf(stderr, "GPU_DUMP draw at present %u: vprog %#x fprog %#x prim %u count %u index_format %u indices %#x cull %d\n", frame, d->vprog, d->fprog, d->prim, d->count, d->index_format, d->indices, d->cull);
++	fprintf(stderr, "  depth_func %u depth_write %d; stencil func %u fail %u depth_fail %u pass %u cmask %#x wmask %#x ref %u; fp_disabled %u polygon_mode %u\n",
++	        d->depth_func, d->depth_write, d->stencil_func, d->stencil_fail, d->depth_fail, d->depth_pass, d->stencil_cmask, d->stencil_wmask, d->stencil_ref, d->fp_disabled, d->polygon_mode);
++	fprintf(stderr, "  blend present %d mask %#x color func %u src %u dst %u, alpha func %u src %u dst %u\n", d->blend.present, d->blend.mask, d->blend.color_func, d->blend.color_src, d->blend.color_dst, d->blend.alpha_func, d->blend.alpha_src, d->blend.alpha_dst);
++	fprintf(stderr, "  viewport_set %u disabled %u off/scale x %g %g y %g %g z %g %g; clip mode %u (%u,%u)-(%u,%u)\n", d->viewport_set, d->viewport_disabled, d->vp_xoff, d->vp_xscale, d->vp_yoff, d->vp_yscale, d->vp_zoff, d->vp_zscale, d->clip_mode, d->clip_xmin, d->clip_ymin, d->clip_xmax, d->clip_ymax);
++	for (int i = 0; i < d->nattr; i++) fprintf(stderr, "  attr %d: stream %u offset %u format %u comps %u reg %u\n", i, d->attr[i].stream, d->attr[i].offset, d->attr[i].format, d->attr[i].comps, d->attr[i].reg);
++	for (int i = 0; i < d->nstream; i++) fprintf(stderr, "  stream %d: address %#x stride %u\n", i, d->stream[i], d->stride[i]);
++	for (int u = 0; u < 16; u++) { const GfxTexture *t = &d->tex[u]; if (!t->data) continue;
++		fprintf(stderr, "  tex unit %d: data %#x format %#x (base %#x swizzle %u mip_linear %u gamma %u) %ux%u u_mode %#x v_mode %#x min %u mag %u\n", u, t->data, t->format, t->format >> 24, (t->format >> 12) & 7, GFX_TEX_MIP_LINEAR(t->format), GFX_TEX_GAMMA(t->format), t->width, t->height, t->u_mode, t->v_mode, t->min_filter, t->mag_filter); }
++	dump_words("vertex default uniforms", d->vuniforms, 32);
++	dump_words("fragment default uniforms", d->funiforms, 32);
++	for (int k = 0; k < 14; k++) { char w[40]; if (d->vubuf[k]) { snprintf(w, sizeof w, "vertex uniform buffer %d", k); dump_words(w, d->vubuf[k], 32); } if (d->fubuf[k]) { snprintf(w, sizeof w, "fragment uniform buffer %d", k); dump_words(w, d->fubuf[k], 32); } }
++	const UsseProgram *vp = usse_get(d->vprog);
++	if (vp) {
++		const UsseVertexLayout *vl = usse_vertex_layout(vp);
++		UsseDraw vd = {0}; static UsseInst in; usse_setup_registers(vp, &vd, d->vuniforms, d->vubuf);
++		memset(&in, 0, sizeof in); usse_run_secondary(vp, &in, &vd);
++		fprintf(stderr, "  vertex program: %d input attributes, outputs: color0 O%d color1 O%d fog O%d psize O%d, total O words %d\n", vl->nattrs, vl->o_color0, vl->o_color1, vl->o_fog, vl->o_psize, vl->total_o);
++		static uint32_t dv_n = 0; if (!dv_n) { const char *e = getenv("RECOMP_GPU_DUMP_KEY_VERTS"); dv_n = e ? (uint32_t)strtoul(e, 0, 10) : 12; if (!dv_n) dv_n = 12; }   /* D65: how many vertices the GPU_DUMP lists (default 12) */
++		for (uint32_t i = 0; i < d->count && i < dv_n; i++) {
++			uint32_t ix = index_at(d, i);
++			gfx_fetch_vertex_pa(d, vl, ix, &in);
++			fprintf(stderr, "  vertex %u (index %u) PA:", i, ix); for (int k = 0; k < 16; k++) fprintf(stderr, " %g", in.pa[k].f);
++			usse_run_primary(vp, &in, &vd, 0, 0);
++			fprintf(stderr, "\n    O:"); for (int k = 0; k < vl->total_o && k < 24; k++) fprintf(stderr, " %g", in.o[k].f);
++			fprintf(stderr, "\n");
++		}
++	}
++	fprintf(stderr, "GPU_DUMP end\n");
++}
+ /* RECOMP_GFX_CHECK=1: after each GPU draw, run the exact same draw through the software path on
+  * its own copy of the pre-draw target (snapshotted by the caller, in the target's own raw format,
+  * right after the two were last agreed to be in sync) and diff the two results -- the software
+@@ -4917,12 +4968,182 @@ static void batch_flush_body(const char *why) {
+  * Reports only the first divergent draw for the whole run (this is meant to localise the first
+  * bug, not enumerate every pixel of every later one it causes). */
+ static int gfx_check_on(void) { static int c = -1; if (c < 0) c = getenv("RECOMP_GFX_CHECK") != 0; return c; }
+-static int gfx_check_reported, full_reported;
++static int gfx_check_reported, full_reported, full_n;
++/* diagnostic switches (D45), all off by default: RECOMP_GFX_CHECK_FROM=<present count> starts the check late; RECOMP_GFX_CHECK_FULL=<n> full reports (default 1); RECOMP_GFX_CHECK_FPROG may be a comma list */
++static uint64_t gfx_check_from(void) { static int i; static uint64_t v; if (!i) { const char *e = getenv("RECOMP_GFX_CHECK_FROM"); v = e ? strtoull(e, 0, 10) : 0; i = 1; } return v; }
++static int gfx_check_full_max(void) { static int n = 0; if (!n) { const char *e = getenv("RECOMP_GFX_CHECK_FULL"); n = e ? atoi(e) : 1; if (n < 1) n = 1; } return n; }
++static int gfx_check_want_fprog(uint32_t fp) { static const char *s = (const char *)1; if (s == (const char *)1) s = getenv("RECOMP_GFX_CHECK_FPROG"); if (!s) return 1; for (const char *q = s; *q; ) { char *qe; unsigned long v = strtoul(q, &qe, 16); if (qe == q) break; if ((uint32_t)v == fp) return 1; q = *qe == ',' ? qe + 1 : qe; } return 0; }
+ /* RECOMP_GFX_CHECK=rgb: ignore alpha (a target that is only ever presented never shows it, and an
+  * alpha-only difference in a clear otherwise stops the check before any visible divergence) */
+ static int gfx_check_channels(void) { static int n = 0; if (!n) { const char *e = getenv("RECOMP_GFX_CHECK"); n = e && !strcmp(e, "rgb") ? 3 : 4; } return n; }
++/* RECOMP_GPU_ISO=<fprog>:<tex0>[,...] (diag only, off by default; D59): for the first RECOMP_GPU_ISO_N (default 2) draws of that key at or after present RECOMP_GPU_ISO_FROM,
++ * download the colour target before and after the draw and write dump_iso_<k>_before.ppm, _after.ppm and _diff.ppm (absolute difference, times 4), so one draw's own contribution to a frame is seen without a second run. */
++static uint8_t *iso_pre_grab(const GfxDraw *d, TargetEntry *e) {
++	static const char *list = (const char *)1; static uint32_t from, nmax = 2, done;
++	if (list == (const char *)1) { list = getenv("RECOMP_GPU_ISO"); const char *x = getenv("RECOMP_GPU_ISO_FROM"); from = x ? (uint32_t)strtoul(x, 0, 10) : 0; x = getenv("RECOMP_GPU_ISO_N"); nmax = x ? (uint32_t)strtoul(x, 0, 10) : 2; }
++	if (!list || done >= nmax || !e || !e->addr || gpu_frame_no < from || !key_match(list, d)) return 0;
++	batch_flush("RECOMP_GPU_ISO");
++	uint8_t *b = malloc(4u * e->width * e->height); if (!b) return 0;
++	done++; target_download_to_buffer(e, b); return b;
++}
++static void iso_post_report(const GfxDraw *d, TargetEntry *e, uint8_t *pre) {
++	static int k;
++	batch_flush("RECOMP_GPU_ISO");
++	const uint32_t W = e->width, H = e->height, n = W * H;
++	uint8_t *post = malloc(4u * n); if (!post) { free(pre); return; }
++	target_download_to_buffer(e, post);
++	k++;
++	int x0 = -1, y0 = -1, x1 = -1, y1 = -1; uint32_t nd = 0; double sum[3] = {0, 0, 0};
++	for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) {
++		const uint8_t *a = pre + 4 * (y * W + x), *b = post + 4 * (y * W + x);
++		if (abs((int)a[0] - b[0]) + abs((int)a[1] - b[1]) + abs((int)a[2] - b[2]) <= 3) continue;
++		nd++; for (int c = 0; c < 3; c++) sum[c] += b[c];
++		if (x0 < 0 || (int)x < x0) x0 = (int)x; if ((int)x > x1) x1 = (int)x; if (y0 < 0 || (int)y < y0) y0 = (int)y; if ((int)y > y1) y1 = (int)y;
++	}
++	fprintf(stderr, "iso: %d frame %llu fprog %#x vprog %#x tex0 %#x target %#x %ux%u count %u blend %d depth %u/%d stencil f%u: %u pixels changed, bbox (%d,%d)-(%d,%d), mean after rgb %.0f %.0f %.0f\n",
++	        k, (unsigned long long)gpu_frame_no, d->fprog, d->vprog, d->tex[0].data, e->addr, W, H, d->count, d->blend.present, d->depth_func, d->depth_write, d->stencil_func,
++	        nd, x0, y0, x1, y1, nd ? sum[0] / nd : 0, nd ? sum[1] / nd : 0, nd ? sum[2] / nd : 0);
++	const char *nm[3] = {"before", "after", "diff"};
++	for (int v = 0; v < 3; v++) {
++		char pn[96]; snprintf(pn, sizeof pn, "dump_iso_%02d_%s.ppm", k, nm[v]); FILE *f = fopen(pn, "wb"); if (!f) continue;
++		fprintf(f, "P6\n%u %u\n255\n", W, H);
++		for (uint32_t i = 0; i < n; i++) {
++			uint8_t px[3];
++			for (int c = 0; c < 3; c++) { int a = pre[4 * i + c], b = post[4 * i + c]; int r = v == 0 ? a : v == 1 ? b : abs(a - b) * 4; px[c] = (uint8_t)(r > 255 ? 255 : r); }
++			fwrite(px, 1, 3, f);
++		}
++		fclose(f);
++	}
++	free(post); free(pre);
++}
++/* RECOMP_GPU_DARKRECT=1 (diag only, off by default; D60): looks for a draw that darkens a solid, axis aligned block of the frame with hard edges (the dark rectangle around the laser).
++ * Per draw on a 960 wide colour scene the target is downloaded before and after. Window: RECOMP_GPU_DARKRECT_FROM / _TO (presents), and inside it the first _LEN of every _EVERY presents (defaults 0, no end, 100, 20).
++ * A block counts when at least 30000 pixels changed (sum of |delta| over rgb above 12), they fill 90 percent of their bounding box, the box is below 60 percent of the target, and the changed pixels' luma fell
++ * below 85 percent of the old value with the change on the 3 pixel inner border at least 60 percent of the change in the interior (a hard edge, not a fade). Every block that is solid and large is logged ("darkrect:") with those numbers,
++ * the hits (dark and hard edged) also get gfx_dump_draw and dump_dark_<k>_before/after/diff.ppm (at most 4). */
++static uint8_t *dk_pre, *dk_post; static size_t dk_cap;
++static int dark_pre_grab(TargetEntry *e) {
++	static int on = -1; static uint32_t from, to, every = 100, len = 20;
++	if (on < 0) { on = getenv("RECOMP_GPU_DARKRECT") != 0; if (on) { const char *x;
++		x = getenv("RECOMP_GPU_DARKRECT_FROM"); from = x ? (uint32_t)strtoul(x, 0, 10) : 0; x = getenv("RECOMP_GPU_DARKRECT_TO"); to = x ? (uint32_t)strtoul(x, 0, 10) : 0;
++		x = getenv("RECOMP_GPU_DARKRECT_EVERY"); every = x ? (uint32_t)strtoul(x, 0, 10) : 100; if (!every) every = 1; x = getenv("RECOMP_GPU_DARKRECT_LEN"); len = x ? (uint32_t)strtoul(x, 0, 10) : 20; } }
++	if (!on || !e || !e->addr || e->width < 960 || e->height < 540) return 0;
++	uint64_t f = gpu_frame_no; if (f < from || (to && f > to) || (f - from) % every >= len) return 0;
++	size_t need = 4u * e->width * e->height;
++	if (need > dk_cap) { free(dk_pre); free(dk_post); dk_pre = malloc(need); dk_post = malloc(need); dk_cap = dk_pre && dk_post ? need : 0; if (!dk_cap) return 0; }
++	batch_flush("RECOMP_GPU_DARKRECT");
++	target_download_to_buffer(e, dk_pre); return 1;
++}
++static void dark_post_report(const GfxDraw *d, TargetEntry *e) {
++	static int nrect, nhit;
++	batch_flush("RECOMP_GPU_DARKRECT");
++	const uint32_t W = e->width, H = e->height;
++	target_download_to_buffer(e, dk_post);
++	int x0 = -1, y0 = -1, x1 = -1, y1 = -1; uint64_t n = 0, lb = 0, la = 0;
++	for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) {
++		const uint8_t *a = dk_pre + 4 * (y * W + x), *b = dk_post + 4 * (y * W + x);
++		if (abs((int)a[0] - b[0]) + abs((int)a[1] - b[1]) + abs((int)a[2] - b[2]) <= 12) continue;
++		n++; lb += (a[0] * 77u + a[1] * 150u + a[2] * 29u) >> 8; la += (b[0] * 77u + b[1] * 150u + b[2] * 29u) >> 8;
++		if (x0 < 0 || (int)x < x0) x0 = (int)x; if ((int)x > x1) x1 = (int)x; if (y0 < 0 || (int)y < y0) y0 = (int)y; if ((int)y > y1) y1 = (int)y;
++	}
++	if (n < 30000) return;
++	const double area = (double)(x1 - x0 + 1) * (y1 - y0 + 1), fill = n / area;
++	if (fill < 0.9 || area > 0.6 * W * H) return;
++	double sb = 0, si = 0; uint64_t nb = 0, ni = 0;
++	for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
++		const uint8_t *a = dk_pre + 4 * (y * W + x), *b = dk_post + 4 * (y * W + x);
++		int dd = abs((int)a[0] - b[0]) + abs((int)a[1] - b[1]) + abs((int)a[2] - b[2]);
++		if (x < x0 + 3 || x > x1 - 3 || y < y0 + 3 || y > y1 - 3) { sb += dd; nb++; } else { si += dd; ni++; }
++	}
++	const double edge = (nb && ni && si > 0) ? (sb / nb) / (si / ni) : 0, dark = lb ? (double)la / lb : 1;
++	const int hit = dark < 0.85 && edge >= 0.6 && (d->blend.present || d->count <= 16);   /* an opaque many-vertex mesh that replaces a bright background is the world, not a block */
++	static struct { uint32_t fp, t0, c; int bx, by, hit; } seen[128]; static int nseen; int sk;
++	for (sk = 0; sk < nseen; sk++) if (seen[sk].fp == d->fprog && seen[sk].t0 == d->tex[0].data && seen[sk].c == d->count && seen[sk].bx == x0 / 24 && seen[sk].by == y0 / 24 && seen[sk].hit == hit) break;
++	if (sk < nseen) return;
++	if (nseen < 128) { seen[nseen].fp = d->fprog; seen[nseen].t0 = d->tex[0].data; seen[nseen].c = d->count; seen[nseen].bx = x0 / 24; seen[nseen].by = y0 / 24; seen[nseen].hit = hit; nseen++; } else return;
++	nrect++;
++	fprintf(stderr, "darkrect: %s frame %llu fprog %#x vprog %#x tex0 %#x target %#x %ux%u count %u blend %d depth %u/%d stencil f%u: %llu px, bbox (%d,%d)-(%d,%d), fill %.2f, luma after/before %.2f, edge/interior %.2f\n",
++	        hit ? "HIT" : "rect", (unsigned long long)gpu_frame_no, d->fprog, d->vprog, d->tex[0].data, e->addr, W, H, d->count, d->blend.present, d->depth_func, d->depth_write, d->stencil_func,
++	        (unsigned long long)n, x0, y0, x1, y1, fill, dark, edge);
++	if (!hit || nhit >= 4) return;
++	nhit++;
++	gfx_dump_draw(d, (uint32_t)gpu_frame_no);
++	const char *nm[3] = {"before", "after", "diff"};
++	for (int v = 0; v < 3; v++) {
++		char pn[96]; snprintf(pn, sizeof pn, "dump_dark_%02d_%s.ppm", nhit, nm[v]); FILE *f = fopen(pn, "wb"); if (!f) continue;
++		fprintf(f, "P6\n%u %u\n255\n", W, H);
++		for (uint32_t i = 0; i < W * H; i++) { uint8_t px[3];
++			for (int c = 0; c < 3; c++) { int a = dk_pre[4 * i + c], b = dk_post[4 * i + c]; int r = v == 0 ? a : v == 1 ? b : abs(a - b) * 4; px[c] = (uint8_t)(r > 255 ? 255 : r); }
++			fwrite(px, 1, 3, f); }
++		fclose(f);
++	}
++}
++/* RECOMP_GPU_WHITE=1 (diag only, off by default; D61): finds the draw that paints a white (or beige) translucent polygon. Candidate draws: blend on, at most RECOMP_GPU_WHITE_MAXV (default 500) vertices,
++ * on a colour scene at least 960 wide, inside the presents RECOMP_GPU_WHITE_FROM..RECOMP_GPU_WHITE_TO. To stay fast a draw key (fprog, tex0, vertex count) is checked 4 times, then once every 25 presents.
++ * A candidate is checked by downloading the target before and after. Changed pixels: sum of rgb delta above 12. "whiteup: cand" needs at least 3000 changed pixels whose mean luma rose by 8 or more;
++ * "whiteup: HIT" also needs the mean luma after at least 140 and the spread between the mean r, g and b after at most 60 (white or beige, not a coloured light). Each distinct key and box corner is logged once;
++ * a hit prints gfx_dump_draw (fprog, vprog, blend, depth, stencil, vertex colours, uniforms, textures) and writes dump_white_<k>_before/after/diff.ppm (at most 6 hits). */
++static uint8_t *wh_pre, *wh_post; static size_t wh_cap;
++static int white_pre_grab(const GfxDraw *d, TargetEntry *e) {
++	static int on = -1; static uint32_t from, to, maxv = 500;
++	if (on < 0) { on = getenv("RECOMP_GPU_WHITE") != 0; if (on) { const char *x;
++		x = getenv("RECOMP_GPU_WHITE_FROM"); from = x ? (uint32_t)strtoul(x, 0, 10) : 0; x = getenv("RECOMP_GPU_WHITE_TO"); to = x ? (uint32_t)strtoul(x, 0, 10) : 0;
++		x = getenv("RECOMP_GPU_WHITE_MAXV"); maxv = x ? (uint32_t)strtoul(x, 0, 10) : 500; } }
++	if (!on || !e || !e->addr || e->width < 960 || e->height < 540 || !d->blend.present || d->count > maxv) return 0;
++	uint64_t f = gpu_frame_no; if (f < from || (to && f > to)) return 0;
++	static struct { uint32_t fp, t0, c; uint32_t checks; uint64_t last; } tab[512]; static int ntab; int k;
++	for (k = 0; k < ntab; k++) if (tab[k].fp == d->fprog && tab[k].t0 == d->tex[0].data && tab[k].c == d->count) break;
++	if (k == ntab) { if (ntab >= 512) return 0; tab[ntab].fp = d->fprog; tab[ntab].t0 = d->tex[0].data; tab[ntab].c = d->count; tab[ntab].checks = 0; tab[ntab].last = 0; ntab++; }
++	if (tab[k].checks >= 4 && f - tab[k].last < 25) return 0;
++	tab[k].checks++; tab[k].last = f;
++	size_t need = 4u * e->width * e->height;
++	if (need > wh_cap) { free(wh_pre); free(wh_post); wh_pre = malloc(need); wh_post = malloc(need); wh_cap = wh_pre && wh_post ? need : 0; if (!wh_cap) return 0; }
++	batch_flush("RECOMP_GPU_WHITE");
++	target_download_to_buffer(e, wh_pre); return 1;
++}
++static void white_post_report(const GfxDraw *d, TargetEntry *e) {
++	static int nhit, nlines;
++	batch_flush("RECOMP_GPU_WHITE");
++	const uint32_t W = e->width, H = e->height;
++	target_download_to_buffer(e, wh_post);
++	int x0 = -1, y0 = -1, x1 = -1, y1 = -1; uint64_t n = 0, lb = 0, la = 0, sr = 0, sg = 0, sbl = 0;
++	for (uint32_t y = 0; y < H; y++) for (uint32_t x = 0; x < W; x++) {
++		const uint8_t *a = wh_pre + 4 * (y * W + x), *b = wh_post + 4 * (y * W + x);
++		if (abs((int)a[0] - b[0]) + abs((int)a[1] - b[1]) + abs((int)a[2] - b[2]) <= 12) continue;
++		n++; lb += (a[0] * 77u + a[1] * 150u + a[2] * 29u) >> 8; la += (b[0] * 77u + b[1] * 150u + b[2] * 29u) >> 8; sr += b[0]; sg += b[1]; sbl += b[2];
++		if (x0 < 0 || (int)x < x0) x0 = (int)x; if ((int)x > x1) x1 = (int)x; if (y0 < 0 || (int)y < y0) y0 = (int)y; if ((int)y > y1) y1 = (int)y;
++	}
++	if (n < 3000) return;
++	const double mb = (double)lb / n, ma = (double)la / n, mr = (double)sr / n, mg = (double)sg / n, mbl = (double)sbl / n;
++	if (ma - mb < 8) return;
++	const double hi = mr > mg ? (mr > mbl ? mr : mbl) : (mg > mbl ? mg : mbl), lo = mr < mg ? (mr < mbl ? mr : mbl) : (mg < mbl ? mg : mbl);
++	const int hit = ma >= 140 && hi - lo <= 60;
++	static struct { uint32_t fp, t0, c; int bx, by, hit; } seen[160]; static int nseen; int k;
++	for (k = 0; k < nseen; k++) if (seen[k].fp == d->fprog && seen[k].t0 == d->tex[0].data && seen[k].c == d->count && seen[k].bx == x0 / 32 && seen[k].by == y0 / 32 && seen[k].hit == hit) return;
++	if (nseen >= 160 || nlines >= 120) return;
++	seen[nseen].fp = d->fprog; seen[nseen].t0 = d->tex[0].data; seen[nseen].c = d->count; seen[nseen].bx = x0 / 32; seen[nseen].by = y0 / 32; seen[nseen].hit = hit; nseen++; nlines++;
++	fprintf(stderr, "whiteup: %s frame %llu fprog %#x vprog %#x tex0 %#x target %#x %ux%u count %u blend %d (c %u %u %u a %u %u %u) depth %u/%d stencil f%u: %llu px, bbox (%d,%d)-(%d,%d), luma %.0f -> %.0f, mean after rgb %.0f %.0f %.0f\n",
++	        hit ? "HIT" : "cand", (unsigned long long)gpu_frame_no, d->fprog, d->vprog, d->tex[0].data, e->addr, W, H, d->count, d->blend.present,
++	        d->blend.color_func, d->blend.color_src, d->blend.color_dst, d->blend.alpha_func, d->blend.alpha_src, d->blend.alpha_dst, d->depth_func, d->depth_write, d->stencil_func,
++	        (unsigned long long)n, x0, y0, x1, y1, mb, ma, mr, mg, mbl);
++	if (!hit || nhit >= 6) return;
++	nhit++;
++	gfx_dump_draw(d, (uint32_t)gpu_frame_no);
++	const char *nm[3] = {"before", "after", "diff"};
++	for (int v = 0; v < 3; v++) {
++		char pn[96]; snprintf(pn, sizeof pn, "dump_white_%02d_%s.ppm", nhit, nm[v]); FILE *f = fopen(pn, "wb"); if (!f) continue;
++		fprintf(f, "P6\n%u %u\n255\n", W, H);
++		for (uint32_t i = 0; i < W * H; i++) { uint8_t px[3];
++			for (int c = 0; c < 3; c++) { int a = wh_pre[4 * i + c], b = wh_post[4 * i + c]; int r = v == 0 ? a : v == 1 ? b : abs(a - b) * 4; px[c] = (uint8_t)(r > 255 ? 255 : r); }
++			fwrite(px, 1, 3, f); }
++		fclose(f);
++	}
++}
+ static void gfx_check_draw(const GfxDraw *d, TargetEntry *e, int has_depth, const uint8_t *pre_raw, uint32_t pre_bytes) {
+-	if (gfx_check_reported >= 400 && full_reported) return;
++	/* RECOMP_GFX_CHECK_ONLY=<fprog>[,...] (diag only, D65): only these programs are compared (the cap of 400 reports is not spent on the others) and a tally per program is printed every 25 checks of it */
++	static const char *only = (const char *)1; if (only == (const char *)1) only = getenv("RECOMP_GFX_CHECK_ONLY");
++	if (only) { int hit = 0; for (const char *q = only; *q; ) { char *qe; unsigned long v = strtoul(q, &qe, 16); if (qe == q) break; if (v == d->fprog) hit = 1; q = *qe ? qe + 1 : qe; } if (!hit) return; }
++	else if (gfx_check_reported >= 400 && full_n >= gfx_check_full_max()) return;
+ 	uint32_t n4 = 4u * e->width * e->height;
+ 	uint8_t *gpu_rgba = malloc(n4);
+ 	target_download_to_buffer(e, gpu_rgba);   /* the GPU's own result for this draw, straight off the texture -- doesn't touch guest memory */
+@@ -4941,29 +5162,43 @@ static void gfx_check_draw(const GfxDraw *d, TargetEntry *e, int has_depth, cons
+ 	 * scene's actual accumulated depth history, so a depth-tested (not ALWAYS) draw deep in a 3D
+ 	 * scene can still read as a false divergence here; good enough for the opaque/ALWAYS UI draws
+ 	 * this is first catching, revisit if later reports turn out to be artifacts of this gap. */
++	/* D66 diag: RECOMP_GFX_CHECK_SOFTNODEPTH=1: the software side draws with depth test ALWAYS, no depth write and no stencil, as RECOMP_GPU_DEBUG_NODEPTH makes the GPU side draw, so the two compare shading and blend only */
++	static int snd = -1; if (snd < 0) snd = getenv("RECOMP_GFX_CHECK_SOFTNODEPTH") != 0;
++	GfxDraw dd = *d; if (snd) { dd.depth_func = 7; dd.depth_write = 0; dd.stencil_func = 7; dd.stencil_wmask = 0; }
++	{ static int sb = -1; if (sb < 0) { const char *e = getenv("RECOMP_GFX_CHECK_SOFTBLEND"); sb = e ? atoi(e) : 0; } if (sb == 1) dd.blend.present = 0; /* D66: the software side without blend: its colour output alone */ }
++	uint8_t *pre_rgba = malloc(n4); { GfxTarget gp = target_entry_as_gfx(e); gp.depth = has_depth; gfx_decode_target_rgba8(&gp, pre_rgba); }   /* what both sides start from, as RGBA8 */
+ 	gfx_soft_begin_scene(&gt);
+-	gfx_soft_draw(d);                           /* same draw, software path, writing on top of that same starting point */
++	gfx_soft_draw(&dd);                         /* same draw, software path, writing on top of that same starting point */
+ 	gfx_soft_end_scene();                       /* the software path only records triangles at draw time; its flush rasterises them */
+ 	uint8_t *soft_rgba = malloc(n4);
+ 	gfx_decode_target_rgba8(&gt, soft_rgba);
+ 	memcpy(G(e->addr), post_raw, pre_bytes);   /* restore: the GPU path stays authoritative for the real run */
+ 	free(post_raw);
+ 
+-	int x0 = -1, y0 = -1, x1 = -1, y1 = -1, ndiff = 0;
++	int x0 = -1, y0 = -1, x1 = -1, y1 = -1, ndiff = 0; double sg[4] = {0, 0, 0, 0}, ss[4] = {0, 0, 0, 0};
+ 	const int tol = 12;   /* absorbs float-path rounding, not a real divergence (both sides already decode through the same gfx_decode_target_rgba8) */
+ 	for (uint32_t y = 0; y < e->height; y++) for (uint32_t x = 0; x < e->width; x++) {
+ 		const uint8_t *a = gpu_rgba + 4 * (y * e->width + x), *b = soft_rgba + 4 * (y * e->width + x);
+ 		int diff = 0; for (int k = 0; k < gfx_check_channels(); k++) if (abs((int)a[k] - (int)b[k]) > tol) diff = 1;
+ 		if (!diff) continue;
+-		ndiff++;
++		ndiff++; for (int k = 0; k < 4; k++) { sg[k] += a[k]; ss[k] += b[k]; }
++		if (only && getenv("RECOMP_GFX_CHECK_PIX") && ndiff <= 1 && gpu_frame_no >= 2150) { const uint8_t *c = pre_rgba + 4 * (y * e->width + x); fprintf(stderr, "gfxcheck pix: fprog %#x present %llu first divergent (%u,%u) pre %u %u %u gpu %u %u %u soft %u %u %u\n", d->fprog, (unsigned long long)gpu_frame_no, x, y, c[0], c[1], c[2], a[0], a[1], a[2], b[0], b[1], b[2]); }
++		if (only && getenv("RECOMP_GFX_CHECK_PIX") && gpu_frame_no >= 2150 && (ndiff % 400) == 0) { const uint8_t *c = pre_rgba + 4 * (y * e->width + x); fprintf(stderr, "gfxcheck pix: fprog %#x present %llu sample (%u,%u) pre %u %u %u gpu %u %u %u soft %u %u %u\n", d->fprog, (unsigned long long)gpu_frame_no, x, y, c[0], c[1], c[2], a[0], a[1], a[2], b[0], b[1], b[2]); }
+ 		if (x0 < 0 || (int)x < x0) x0 = (int)x; if ((int)x > x1) x1 = (int)x;
+ 		if (y0 < 0 || (int)y < y0) y0 = (int)y; if ((int)y > y1) y1 = (int)y;
+ 	}
+ 	/* RECOMP_GFX_CHECK_FPROG=<addr>: the full report (with image dumps) goes to the first divergent
+ 	 * draw of that fragment program instead of the first divergent draw overall */
+ 	static long want_fp = -2; if (want_fp == -2) { const char *e = getenv("RECOMP_GFX_CHECK_FPROG"); want_fp = e ? strtol(e, 0, 16) : -1; }
+-	static int full_done; int full = ndiff && !full_done && (want_fp < 0 || (uint32_t)want_fp == d->fprog);
+-	if (full) full_done = full_reported = 1;
++	if (only) {
++		static struct { uint32_t fp, n, nd; uint64_t px; } tl[32]; static int ntl; int k; for (k = 0; k < ntl; k++) if (tl[k].fp == d->fprog) break;
++		if (k == ntl && ntl < 32) { tl[ntl].fp = d->fprog; tl[ntl].n = tl[ntl].nd = 0; tl[ntl].px = 0; ntl++; }
++		if (k < ntl) { tl[k].n++; if (ndiff) { tl[k].nd++; tl[k].px += (uint64_t)ndiff; }
++			if (tl[k].n % 25 == 0) fprintf(stderr, "gfxcheck tally: fprog %#x checked %u divergent %u pixels %llu (last draw depth %u/%d blend %d count %u, present %llu)\n", d->fprog, tl[k].n, tl[k].nd, (unsigned long long)tl[k].px, d->depth_func, d->depth_write, d->blend.present, d->count, (unsigned long long)gpu_frame_no); }
++	}
++	(void)want_fp; static int only_blend = -1; if (only_blend < 0) only_blend = getenv("RECOMP_GFX_CHECK_BLEND") != 0;   /* D45: full reports only for blended draws */
++	int full = ndiff && full_n < gfx_check_full_max() && gfx_check_want_fprog(d->fprog) && (!only_blend || d->blend.present);
++	int rk = 0; if (full) { rk = ++full_n; full_reported = 1; }
+ 	if (ndiff && !full && gfx_check_reported++ >= 0) {   /* the rest: one line per divergent draw */
+ 		const GfxTexture *t0 = d->tex[0].data ? &d->tex[0] : 0;
+ 		fprintf(stderr, "RECOMP_GFX_CHECK: also divergent -- vprog=%#x fprog=%#x target=%#x fmt=%#x blend=%d depth=%u/%d  %d px, bbox (%d,%d)-(%d,%d)  tex0 %s%#x\n",
+@@ -4978,11 +5213,12 @@ static void gfx_check_draw(const GfxDraw *d, TargetEntry *e, int has_depth, cons
+ 		        d->vprog, d->fprog, e->addr, e->width, e->height, e->format,
+ 		        d->blend.present, d->depth_func, d->depth_write, d->stencil_func, d->cull,
+ 		        ndiff, e->width * e->height, tol, x0, y0, x1, y1);
+-		FILE *f = fopen("/tmp/gfxcheck_gpu.ppm", "wb");
++		char pn[96]; snprintf(pn, sizeof pn, "/tmp/gfxcheck_%02d_gpu.ppm", rk); FILE *f = fopen(pn, "wb");
+ 		if (f) { fprintf(f, "P6\n%u %u\n255\n", e->width, e->height); for (uint32_t i = 0; i < e->width * e->height; i++) fwrite(gpu_rgba + 4 * i, 1, 3, f); fclose(f); }
+-		f = fopen("/tmp/gfxcheck_soft.ppm", "wb");
++		snprintf(pn, sizeof pn, "/tmp/gfxcheck_%02d_soft.ppm", rk); f = fopen(pn, "wb");
+ 		if (f) { fprintf(f, "P6\n%u %u\n255\n", e->width, e->height); for (uint32_t i = 0; i < e->width * e->height; i++) fwrite(soft_rgba + 4 * i, 1, 3, f); fclose(f); }
+-		fprintf(stderr, "  saved /tmp/gfxcheck_gpu.ppm, /tmp/gfxcheck_soft.ppm\n");
++		fprintf(stderr, "  saved /tmp/gfxcheck_%02d_gpu.ppm, /tmp/gfxcheck_%02d_soft.ppm (report %d, frame %llu)\n", rk, rk, rk, (unsigned long long)gpu_frame_no);
++		if (ndiff) fprintf(stderr, "  blend color func %u src %u dst %u, alpha func %u src %u dst %u, mask %#x; mean over the differing pixels: GPU rgba %.0f %.0f %.0f %.0f, software %.0f %.0f %.0f %.0f\n", d->blend.color_func, d->blend.color_src, d->blend.color_dst, d->blend.alpha_func, d->blend.alpha_src, d->blend.alpha_dst, d->blend.mask, sg[0] / ndiff, sg[1] / ndiff, sg[2] / ndiff, sg[3] / ndiff, ss[0] / ndiff, ss[1] / ndiff, ss[2] / ndiff, ss[3] / ndiff);
+ 		/* the textures it could read, decoded as the software path sees them (/tmp/gfxcheck_tex<unit>.ppm),
+ 		 * and which one the GPU path would bind instead if the address is a live render target */
+ 		for (int u = 0; u < 16; u++) {
+@@ -4992,7 +5228,16 @@ static void gfx_check_draw(const GfxDraw *d, TargetEntry *e, int has_depth, cons
+ 			fprintf(stderr, "  tex unit %d: data %#x fmt %#x %ux%u u_mode %#x v_mode %#x%s\n", u, t->data, t->format, t->width, t->height,
+ 			        t->u_mode, t->v_mode, live ? "  [live GPU render target: GPU samples its colour texture]" : "");
+ 			uint8_t *rgba = malloc(4u * t->width * t->height); gfx_decode_texture_rgba8(t, rgba);
+-			char path[64]; snprintf(path, sizeof path, "/tmp/gfxcheck_tex%d.ppm", u);
++			{	/* D45: the format word split, the sampler, and what the channels hold after the software decode */
++				uint32_t np = (uint32_t)t->width * t->height; unsigned mn[4] = {255, 255, 255, 255}, mx[4] = {0, 0, 0, 0}; double sm[4] = {0, 0, 0, 0};
++				for (uint32_t i = 0; i < np; i++) for (int k = 0; k < 4; k++) { unsigned v = rgba[4 * i + k]; if (v < mn[k]) mn[k] = v; if (v > mx[k]) mx[k] = v; sm[k] += v; }
++				fprintf(stderr, "    format word %#x: base %#x swizzle %u mip_linear %u gamma %u; sampler u %u v %u min %u mag %u; software decode min/max/mean R %u/%u/%.1f G %u/%u/%.1f B %u/%u/%.1f A %u/%u/%.1f\n",
++				        t->format, t->format >> 24, (t->format >> 12) & 7, GFX_TEX_MIP_LINEAR(t->format), GFX_TEX_GAMMA(t->format), t->u_mode & 15, t->v_mode & 15, t->min_filter, t->mag_filter,
++				        mn[0], mx[0], sm[0] / np, mn[1], mx[1], sm[1] / np, mn[2], mx[2], sm[2] / np, mn[3], mx[3], sm[3] / np);
++				char ap[96]; snprintf(ap, sizeof ap, "/tmp/gfxcheck_%02d_tex%d_alpha.ppm", rk, u); FILE *af = fopen(ap, "wb");
++				if (af) { fprintf(af, "P6\n%u %u\n255\n", t->width, t->height); for (uint32_t i = 0; i < np; i++) { uint8_t a3[3] = { rgba[4 * i + 3], rgba[4 * i + 3], rgba[4 * i + 3] }; fwrite(a3, 1, 3, af); } fclose(af); }
++			}
++			char path[64]; snprintf(path, sizeof path, "/tmp/gfxcheck_%02d_tex%d.ppm", rk, u);
+ 			FILE *tf = fopen(path, "wb");
+ 			if (tf) { fprintf(tf, "P6\n%u %u\n255\n", t->width, t->height); for (uint32_t i = 0; i < (uint32_t)t->width * t->height; i++) fwrite(rgba + 4 * i, 1, 3, tf); fclose(tf); }
+ 			free(rgba);
+@@ -5012,7 +5257,7 @@ static void gfx_check_draw(const GfxDraw *d, TargetEntry *e, int has_depth, cons
+ 		}
+ 		{ const UsseFragLayout *fl = usse_fragment_layout(usse_get(d->fprog)); if (fl) for (int i = 0; i < fl->niters; i++) if (fl->iters[i].is_tex) fprintf(stderr, "  iterator %d samples unit %d into PA%d\n", i, fl->iters[i].tex_unit, fl->iters[i].pa); }
+ 	}
+-	free(gpu_rgba); free(soft_rgba);
++	free(gpu_rgba); free(soft_rgba); free(pre_rgba);
+ }
+ 
+ /* one draw on the CPU instead (a program the translator doesn't cover, a pipeline that couldn't be
+@@ -5993,7 +6238,166 @@ void gfx_gpu_build_status(double *wait_ms, double *total_ms, int *inflight) {
+ 	*total_ms = __atomic_load_n(&build_wait_total, __ATOMIC_RELAXED) / 1e6 + *wait_ms;
+ 	pthread_mutex_lock(&bq_m); *inflight = bq_inflight - bq_low; pthread_mutex_unlock(&bq_m);   /* (the recipes' prebuilds aren't the game waiting) */
+ }
++/* RECOMP_LOG_SHADOWRT=<present> (diag only, off by default): for presents <present> and <present>+1, one line per scene (target,
++ * depth surface fields), one line per draw of a depth-only scene, and one line for each F32M texture a draw binds (its offset
++ * from 0x24e40000, the shadow-map block), to see what feeds and reads the shadow atlas. Reads state only. */
++static int shrt_on(void) {
++	static long from = -2; if (from == -2) { const char *v = getenv("RECOMP_LOG_SHADOWRT"); from = v && *v ? strtol(v, 0, 10) : -1; }
++	return from >= 0 && (long)gpu_frame_no >= from && (long)gpu_frame_no <= from + 1;
++}
++static void shrt_scene(const GfxTarget *t) {
++	fprintf(stderr, "shadowrt: frame %llu scene colour %#x fmt %#x %ux%u rt %ux%u depth %d ds_data %#x ds_stencil %#x ds_format %#x ds_stride %u ds_type %u force_load %u force_store %u bg_depth %g bg_stencil %u\n",
++	        (unsigned long long)gpu_frame_no, t->data, t->format, t->width, t->height, t->rt_width, t->rt_height, t->depth, t->ds_data, t->ds_stencil_data, t->ds_format, t->ds_stride, t->ds_type,
++	        t->ds_force_load, t->ds_force_store, (double)t->ds_background_depth, t->ds_background_stencil);
++}
++static void shrt_draw(const GfxDraw *d) {
++	const int donly = !scene_target.data && scene_target.depth;
++	if (donly)
++		fprintf(stderr, "shadowrt: frame %llu depth-only draw fprog %#x vprog %#x count %u prim %u depth_func %d depth_write %d cull %d fp_disabled %u vp_set %u vp %g,%g,%g,%g z %g,%g clip %#x %u,%u-%u,%u stencil f%u r%u wmask %u blend %d ntex %d\n",
++		        (unsigned long long)gpu_frame_no, d->fprog, d->vprog, d->count, d->prim, d->depth_func, d->depth_write, d->cull, d->fp_disabled, d->viewport_set,
++		        (double)d->vp_xoff, (double)d->vp_xscale, (double)d->vp_yoff, (double)d->vp_yscale, (double)d->vp_zoff, (double)d->vp_zscale,
++		        d->clip_mode, d->clip_xmin, d->clip_ymin, d->clip_xmax, d->clip_ymax, d->stencil_func, d->stencil_ref, d->stencil_wmask, d->blend.present, 0);
++	for (int u = 0; u < 16; u++) {
++		const GfxTexture *x = &d->tex[u]; if (!x->data) continue;
++		if ((x->format & 0xff000000u) != 0x13000000u && !(donly && u < 4)) continue;
++		fprintf(stderr, "shadowrt: frame %llu scene colour %#x fprog %#x unit %d texture %#x offset_from_24e40000 %#x fmt %#x %ux%u u%#x v%#x filt %u/%u\n",
++		        (unsigned long long)gpu_frame_no, scene_target.data, d->fprog, u, x->data, x->data - 0x24e40000u, x->format, x->width, x->height, x->u_mode, x->v_mode, x->min_filter, x->mag_filter);
++	}
++}
++static void shrt_dump_view(TexEntry *v) {   /* RECOMP_LOG_SHADOWRT: the F32M view built from the depth atlas, read back (the pending batch flushed first), its R channel to a PGM */
++	if (!v || !v->tex) return;
++	batch_flush("shadowrt view dump");
++	uint32_t w = (uint32_t)TSX(v, v->width), h = (uint32_t)TSY(v, v->height), n = w * h * 16u;
++	SDL_GPUTransferBufferCreateInfo xci = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = n };
++	SDL_GPUTransferBuffer *xb = SDL_CreateGPUTransferBuffer(gpu(), &xci); if (!xb) return;
++	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu());
++	SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cmd);
++	SDL_GPUTextureRegion src = { .texture = v->tex, .w = w, .h = h, .d = 1 };
++	SDL_GPUTextureTransferInfo dst = { .transfer_buffer = xb, .pixels_per_row = w, .rows_per_layer = h };
++	SDL_DownloadFromGPUTexture(cp, &src, &dst); SDL_EndGPUCopyPass(cp);
++	SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
++	SDL_WaitForGPUFences(gpu(), true, &fence, 1); SDL_ReleaseGPUFence(gpu(), fence);
++	const float *f = SDL_MapGPUTransferBuffer(gpu(), xb, false);
++	if (f) {
++		float mn[4] = { 1e30f, 1e30f, 1e30f, 1e30f }, mx[4] = { -1e30f, -1e30f, -1e30f, -1e30f }; double sum[4] = { 0, 0, 0, 0 }; uint32_t nz[4] = { 0, 0, 0, 0 };
++		for (uint32_t i = 0; i < w * h; i++) for (int c = 0; c < 4; c++) { float x = f[4 * i + c]; if (x < mn[c]) mn[c] = x; if (x > mx[c]) mx[c] = x; sum[c] += x; if (x != 0.f) nz[c]++; }
++		fprintf(stderr, "shadowrt: view of texture %#x %ux%u (frame %llu): R min %g max %g mean %g nonzero %u; G max %g nonzero %u; B max %g nonzero %u; A min %g max %g\n", v->addr, w, h, (unsigned long long)gpu_frame_no,
++		        (double)mn[0], (double)mx[0], sum[0] / (w * h), nz[0], (double)mx[1], nz[1], (double)mx[2], nz[2], (double)mn[3], (double)mx[3]);
++		char name[96]; snprintf(name, sizeof name, "dump_view_%08x_f%llu.pgm", v->addr, (unsigned long long)gpu_frame_no);
++		FILE *fo = fopen(name, "wb");
++		if (fo) { fprintf(fo, "P5\n%u %u\n255\n", w, h); float lo = mn[0], span = mx[0] > mn[0] ? mx[0] - mn[0] : 1.f;
++			for (uint32_t i = 0; i < w * h; i++) { float t = (f[4 * i] - lo) / span; fputc(t < 0 ? 0 : t > 1 ? 255 : (int)(t * 255.f + .5f), fo); } fclose(fo); }
++		SDL_UnmapGPUTransferBuffer(gpu(), xb);
++	}
++	SDL_ReleaseGPUTransferBuffer(gpu(), xb);
++}
++/* RECOMP_LOG_CONE=<present> (diag only, off by default; D56): for presents <present> and <present>+1, every draw whose fragment program is
++ * RECOMP_LOG_CONE_FPROG (hex, default 10ad6ad0): the screen size of its triangles, the mip level its unit 0 texture's texel to pixel ratio gives,
++ * and (once) the software decode of each mip level of that texture. Reads state only. */
++static int cone_on(void) {
++	static long from = -2; if (from == -2) { const char *v = getenv("RECOMP_LOG_CONE"); from = v && *v ? strtol(v, 0, 10) : -1; }
++	return from >= 0 && (long)gpu_frame_no >= from && (long)gpu_frame_no <= from + 1;
++}
++static void cone_draw(const GfxDraw *d) {
++	static uint32_t want = 1; if (want == 1) { const char *v = getenv("RECOMP_LOG_CONE_FPROG"); want = v && *v ? (uint32_t)strtoul(v, 0, 16) : 0x10ad6ad0u; }
++	if (d->fprog != want) return;
++	static int mips_done; static uint32_t draw_no;
++	const GfxTexture *t0 = d->tex[0].data ? &d->tex[0] : 0;
++	const UsseProgram *vp = usse_get(d->vprog); if (!vp) return;
++	const UsseVertexLayout *vl = usse_vertex_layout(vp);
++	UsseDraw vd = {0}; static UsseInst in; usse_setup_registers(vp, &vd, d->vuniforms, d->vubuf);
++	memset(&in, 0, sizeof in); usse_run_secondary(vp, &in, &vd);
++	float vw = scene_target.width ? (float)scene_target.width : 960.f, vh = scene_target.height ? (float)scene_target.height : 544.f;
++	float xo = d->viewport_set ? d->vp_xoff : vw * .5f, xs = d->viewport_set ? d->vp_xscale : vw * .5f, yo = d->viewport_set ? d->vp_yoff : vh * .5f, ys = d->viewport_set ? d->vp_yscale : -vh * .5f;
++	uint32_t ntri = d->count / 3, nok = 0, nclip = 0, hist[10] = {0};
++	double sw = 0, sh = 0, sl = 0, sa = 0; float wmin = 1e30f, wmax = -1e30f, hmin = 1e30f, hmax = -1e30f, lmin = 1e30f, lmax = -1e30f, amin = 1e30f, amax = -1e30f, bx0 = 1e30f, bx1 = -1e30f, by0 = 1e30f, by1 = -1e30f;
++	for (uint32_t tr = 0; tr < ntri; tr++) {
++		float X[3], Y[3], U[3], V[3], A = 0; int ok = 1;
++		for (int k = 0; k < 3; k++) {
++			uint32_t ix = index_at(d, tr * 3 + (uint32_t)k); gfx_fetch_vertex_pa(d, vl, ix, &in); usse_run_primary(vp, &in, &vd, 0, 0);
++			float w = in.o[3].f; if (!(w > 1e-6f)) { ok = 0; break; }
++			X[k] = xo + xs * in.o[0].f / w; Y[k] = yo + ys * in.o[1].f / w; U[k] = in.o[8].f; V[k] = in.o[9].f; A = in.o[7].f;
++		}
++		if (!ok) { nclip++; continue; }
++		float x0 = X[0], x1 = X[0], y0 = Y[0], y1 = Y[0], u0 = U[0], u1 = U[0], v0 = V[0], v1 = V[0];
++		for (int k = 1; k < 3; k++) { if (X[k] < x0) x0 = X[k]; if (X[k] > x1) x1 = X[k]; if (Y[k] < y0) y0 = Y[k]; if (Y[k] > y1) y1 = Y[k]; if (U[k] < u0) u0 = U[k]; if (U[k] > u1) u1 = U[k]; if (V[k] < v0) v0 = V[k]; if (V[k] > v1) v1 = V[k]; }
++		float w = x1 - x0, h = y1 - y0; nok++;
++		float rx = w > 1e-6f && t0 ? (u1 - u0) * t0->width / w : 0.f, ry = h > 1e-6f && t0 ? (v1 - v0) * t0->height / h : 0.f, r = rx > ry ? rx : ry, lod = r > 1e-6f ? log2f(r) : -9.f;
++		sw += w; sh += h; sl += lod; sa += A;
++		if (w < wmin) wmin = w; if (w > wmax) wmax = w; if (h < hmin) hmin = h; if (h > hmax) hmax = h; if (lod < lmin) lmin = lod; if (lod > lmax) lmax = lod; if (A < amin) amin = A; if (A > amax) amax = A;
++		if (x0 < bx0) bx0 = x0; if (x1 > bx1) bx1 = x1; if (y0 < by0) by0 = y0; if (y1 > by1) by1 = y1;
++		int hb = (int)floorf(lod) + 3; hist[hb < 0 ? 0 : hb > 9 ? 9 : hb]++;
++	}
++	fprintf(stderr, "cone: frame %llu draw %u vprog %#x fprog %#x tex0 %#x %ux%u count %u: %u triangles, %u behind the camera; width px min %.2f max %.2f mean %.2f; height px min %.2f max %.2f mean %.2f; screen bbox (%.0f,%.0f)-(%.0f,%.0f); vertex alpha %.3f..%.3f; estimated mip min %.2f max %.2f mean %.2f; triangles by whole level (-3 or less, -2, -1, 0, 1, 2, 3, 4, 5, 6 or more): %u %u %u %u %u %u %u %u %u %u\n",
++	        (unsigned long long)gpu_frame_no, draw_no++, d->vprog, d->fprog, t0 ? t0->data : 0, t0 ? t0->width : 0, t0 ? t0->height : 0, d->count, nok, nclip,
++	        (double)wmin, (double)wmax, nok ? sw / nok : 0, (double)hmin, (double)hmax, nok ? sh / nok : 0, (double)bx0, (double)by0, (double)bx1, (double)by1, (double)amin, (double)amax,
++	        (double)lmin, (double)lmax, nok ? sl / nok : 0, hist[0], hist[1], hist[2], hist[3], hist[4], hist[5], hist[6], hist[7], hist[8], hist[9]);
++	if (t0 && !mips_done) {
++		mips_done = 1; int nl = (int)gfx_texture_levels(t0);
++		for (int l = 0; l < nl && l < 8; l++) {
++			GfxTexture lv; gfx_texture_level(t0, l, &lv); uint32_t n = (uint32_t)lv.width * lv.height; if (!n) continue;
++			uint8_t *rgba = malloc(4u * n); gfx_decode_texture_rgba8(&lv, rgba);
++			uint32_t amn = 255, amx = 0; double sa2 = 0, sr = 0, sg = 0, sb = 0;
++			for (uint32_t i = 0; i < n; i++) { uint8_t a = rgba[4 * i + 3]; if (a < amn) amn = a; if (a > amx) amx = a; sa2 += a; sr += rgba[4 * i]; sg += rgba[4 * i + 1]; sb += rgba[4 * i + 2]; }
++			fprintf(stderr, "cone: mip level %d of texture %#x: %ux%u, alpha min %u max %u mean %.1f, rgb mean %.1f %.1f %.1f; middle row alpha:", l, t0->data, lv.width, lv.height, amn, amx, sa2 / n, sr / n, sg / n, sb / n);
++			if (lv.width <= 16) for (uint32_t x = 0; x < lv.width; x++) fprintf(stderr, " %u", rgba[4 * ((lv.height / 2) * lv.width + x) + 3]);
++			fprintf(stderr, "\n");
++			char name[64]; snprintf(name, sizeof name, "dump_cone_mip%d.pgm", l); FILE *fo = fopen(name, "wb");
++			if (fo) { fprintf(fo, "P5\n%u %u\n255\n", lv.width, lv.height); for (uint32_t i = 0; i < n; i++) fputc(rgba[4 * i + 3], fo); fclose(fo); }
++			free(rgba);
++		}
++	}
++}
++/* RECOMP_LOG_CLIPMODE=1 (diag only, off by default; D58): each distinct (fprog, clip mode, clip rectangle) that is not OUTSIDE over the whole target, once. */
++/* RECOMP_LOG_FXSTATE=<present> (diag only, off by default; D64): every distinct combination of blend state, colour mask and unit 0 sampler state the draws use, with the first fprog, vprog, texture and present that
++ * used it, printed when first seen, and every key with its draw count at the given present. Reads draw state only. */
++static void fxstate_draw(const GfxDraw *d) {
++	static long at = -2; if (at == -2) { const char *v = getenv("RECOMP_LOG_FXSTATE"); at = v && *v ? strtol(v, 0, 10) : -1; }
++	if (at < 0) return;
++	static struct { uint64_t k1, k2; uint32_t fp, vp, tex; uint64_t first, n; } keys[256]; static int nk, printed;
++	const GfxTexture *t0 = d->tex[0].data ? &d->tex[0] : 0;
++	const uint32_t bl = d->blend.present ? 1u : 0u;
++	uint64_t k1 = (uint64_t)bl | (uint64_t)d->blend.color_func << 1 | (uint64_t)d->blend.alpha_func << 5 | (uint64_t)d->blend.color_src << 9 | (uint64_t)d->blend.color_dst << 13 | (uint64_t)d->blend.alpha_src << 17
++	            | (uint64_t)d->blend.alpha_dst << 21 | (uint64_t)(d->blend.mask & 15) << 25 | (uint64_t)(d->depth_func & 7) << 29 | (uint64_t)(d->depth_write ? 1 : 0) << 32 | (uint64_t)(d->fp_disabled ? 1 : 0) << 33;
++	uint64_t k2 = t0 ? ((uint64_t)(t0->format >> 24) | (uint64_t)(t0->u_mode & 15) << 8 | (uint64_t)(t0->v_mode & 15) << 12 | (uint64_t)t0->min_filter << 16 | (uint64_t)t0->mag_filter << 20
++	            | (uint64_t)GFX_TEX_MIP_LINEAR(t0->format) << 24 | (uint64_t)((t0->format >> 18) & 63) << 25 | (uint64_t)((t0->v_mode >> 4) & 15) << 31 | (uint64_t)((t0->u_mode >> 4) & 3) << 35 | 1ull << 40) : 0;
++	int k; for (k = 0; k < nk; k++) if (keys[k].k1 == k1 && keys[k].k2 == k2) break;
++	if (k == nk) {
++		if (nk >= 256) return;
++		keys[nk].k1 = k1; keys[nk].k2 = k2; keys[nk].fp = d->fprog; keys[nk].vp = d->vprog; keys[nk].tex = t0 ? t0->data : 0; keys[nk].first = gpu_frame_no; keys[nk].n = 0; nk++;
++		fprintf(stderr, "fxstate: new key %d at present %llu: fprog %#x vprog %#x tex0 %#x\n", k, (unsigned long long)gpu_frame_no, d->fprog, d->vprog, t0 ? t0->data : 0);
++	}
++	keys[k].n++;
++	if (!printed && (long)gpu_frame_no >= at) {
++		printed = 1;
++		for (int i = 0; i < nk; i++) {
++			const uint64_t a = keys[i].k1, b = keys[i].k2;
++			fprintf(stderr, "fxstate: key %d draws %llu first present %llu fprog %#x vprog %#x tex0 %#x | blend %d color func %u src %u dst %u alpha func %u src %u dst %u mask %#x depth %u write %u fp_disabled %u | tex %s base %#x u %u v %u min %u mag %u mip_linear %u lod_bias %g levels %u layout %u\n",
++			        i, (unsigned long long)keys[i].n, (unsigned long long)keys[i].first, keys[i].fp, keys[i].vp, keys[i].tex, (int)(a & 1), (unsigned)(a >> 1 & 15), (unsigned)(a >> 9 & 15), (unsigned)(a >> 13 & 15),
++			        (unsigned)(a >> 5 & 15), (unsigned)(a >> 17 & 15), (unsigned)(a >> 21 & 15), (unsigned)(a >> 25 & 15), (unsigned)(a >> 29 & 7), (unsigned)(a >> 32 & 1), (unsigned)(a >> 33 & 1),
++			        (b >> 40 & 1) ? "yes" : "none", (unsigned)(b & 255), (unsigned)(b >> 8 & 15), (unsigned)(b >> 12 & 15), (unsigned)(b >> 16 & 15), (unsigned)(b >> 20 & 15), (unsigned)(b >> 24 & 1),
++			        (double)((int)(((unsigned)(b >> 25 & 63)) << 26) >> 26) * 0.125, (unsigned)(b >> 31 & 15), (unsigned)(b >> 35 & 3));
++		}
++	}
++}
++static void clipmode_draw(const GfxDraw *d) {
++	static int on = -1; if (on < 0) on = getenv("RECOMP_LOG_CLIPMODE") != 0;
++	if (!on) return;
++	const uint32_t W = scene_target.width ? scene_target.width : 960u, H = scene_target.height ? scene_target.height : 544u;
++	if (d->clip_mode == 0x80000000u && d->clip_xmin == 0 && d->clip_ymin == 0 && d->clip_xmax + 1u >= W && d->clip_ymax + 1u >= H) return;
++	static struct { uint32_t fp, mode, x0, y0, x1, y1, tw, th; } seen[256]; static int nseen;
++	int k; for (k = 0; k < nseen; k++) if (seen[k].fp == d->fprog && seen[k].mode == d->clip_mode && seen[k].x0 == d->clip_xmin && seen[k].y0 == d->clip_ymin && seen[k].x1 == d->clip_xmax && seen[k].y1 == d->clip_ymax && seen[k].tw == W) break;
++	if (k < nseen || nseen >= 256) return;
++	seen[nseen].fp = d->fprog; seen[nseen].mode = d->clip_mode; seen[nseen].x0 = d->clip_xmin; seen[nseen].y0 = d->clip_ymin; seen[nseen].x1 = d->clip_xmax; seen[nseen].y1 = d->clip_ymax; seen[nseen].tw = W; seen[nseen].th = H; nseen++;
++	fprintf(stderr, "clipmode: frame %llu fprog %#x vprog %#x clip mode %#x rect (%u,%u)-(%u,%u) target colour %#x %ux%u count %u blend %d depth_func %d write %d stencil f%u r%u cmask %#x wmask %#x fp_disabled %u tex0 %#x\n",
++	        (unsigned long long)gpu_frame_no, d->fprog, d->vprog, d->clip_mode, d->clip_xmin, d->clip_ymin, d->clip_xmax, d->clip_ymax, scene_target.data, W, H, d->count, d->blend.present, d->depth_func, d->depth_write,
++	        d->stencil_func, d->stencil_ref, d->stencil_cmask, d->stencil_wmask, d->fp_disabled, d->tex[0].data);
++}
+ void gfx_gpu_draw(const GfxDraw *d) {
++	if (shrt_on()) shrt_draw(d);
++	clipmode_draw(d);
++	fxstate_draw(d);
++	if (cone_on()) cone_draw(d);
+ 	if (!gpu() || !scene_entry) { if (!gpu() || scene_soft) gfx_soft_draw(d); return; }   /* (no target and no software scene: nothing begun to draw into -- dropped) */
+ 	disp_note(DISP_DRAWS);
+ 	if (ao_scene) ao_note_draw(d);   /* the main scene's camera, for its ambient occlusion */
+@@ -6108,6 +6512,20 @@ void gfx_gpu_draw(const GfxDraw *d) {
+ 		 * skipped as if their shader or pipeline were still being built, where skip_lossless allows it -- the async skip on
+ 		 * demand, for a replay (whose builds are synchronous) of what only a live session's timing does */
+ 		static uint32_t nd; nd++;
++		{ static const char *sf = (const char *)1; if (sf == (const char *)1) sf = getenv("RECOMP_GPU_SKIP_FPROG");   /* diagnostic (D36): every draw of this fragment program (hex address) dropped */
++		  if (sf) for (const char *q = sf; *q; ) { char *qe; unsigned long v = strtoul(q, &qe, 16); if (qe == q) break;   /* a comma-separated list */
++		    if (d->fprog == (uint32_t)v) { async_skip(d, "RECOMP_GPU_SKIP_FPROG"); return; }
++		    q = *qe == ',' ? qe + 1 : qe; } }
++		{	/* D48: SKIP_KEY, KEY_LIST, DUMP_KEY (diagnostics, default off) */
++			static const char *sk = (const char *)1, *dk = (const char *)1, *kl = (const char *)1; static uint32_t dk_from, dk_n = 1, dk_done, kl_frame;
++			if (sk == (const char *)1) { sk = getenv("RECOMP_GPU_SKIP_KEY"); dk = getenv("RECOMP_GPU_DUMP_KEY"); kl = getenv("RECOMP_GPU_KEY_LIST");
++				const char *e = getenv("RECOMP_GPU_DUMP_KEY_FROM"); dk_from = e ? (uint32_t)strtoul(e, 0, 10) : 0; e = getenv("RECOMP_GPU_DUMP_KEY_N"); dk_n = e ? (uint32_t)strtoul(e, 0, 10) : 1; kl_frame = kl ? (uint32_t)strtoul(kl, 0, 10) : 0; }
++			static uint64_t kl_last = ~0ull; static uint32_t kl_idx;
++			if (kl && gpu_frame_no == kl_frame) { if (kl_last != gpu_frame_no) { kl_last = gpu_frame_no; kl_idx = 0; }
++				fprintf(stderr, "KEY_LIST present %llu draw %u: fprog %#x tex0 %#x vprog %#x blend %d depth %u/%d count %u\n", (unsigned long long)gpu_frame_no, ++kl_idx, d->fprog, d->tex[0].data, d->vprog, d->blend.present, d->depth_func, d->depth_write, d->count); }
++			if (dk && dk_done < dk_n && gpu_frame_no >= dk_from && key_match(dk, d)) { dk_done++; gfx_dump_draw(d, (uint32_t)gpu_frame_no); }
++			if (sk && key_match(sk, d)) { async_skip(d, "RECOMP_GPU_SKIP_KEY"); return; }
++		}
+ 		static const char *fsk = (const char *)1; if (fsk == (const char *)1) fsk = getenv("RECOMP_GPU_FORCE_SKIP");
+ 		if (fsk) for (const char *p = fsk; *p; ) { char *e; unsigned long v = strtoul(p, &e, 10); if (e == p) break;
+ 			if (v == nd && skip_lossless()) { async_skip(d, "RECOMP_GPU_FORCE_SKIP"); fprintf(stderr, "    gpu: draw %u skipped (forced)\n", nd); return; }
+@@ -6164,7 +6582,10 @@ void gfx_gpu_draw(const GfxDraw *d) {
+ 	 * above) in the target's own raw format, so the comparison below can run the software path
+ 	 * on an exact copy of what the GPU is about to draw onto, then diff the two results. */
+ 	uint8_t *check_pre = 0; uint32_t check_pre_bytes = 0;
+-	if (gfx_check_on() && scene_entry->addr) {
++	uint8_t *iso_pre = iso_pre_grab(d, scene_entry);
++	const int dark_on = dark_pre_grab(scene_entry);
++	const int white_on = white_pre_grab(d, scene_entry);
++	if (gfx_check_on() && scene_entry->addr && gpu_frame_no >= gfx_check_from()) {
+ 		GfxTarget gt = target_entry_as_gfx(scene_entry);
+ 		check_pre_bytes = (uint32_t)gfx_target_bpp(&gt) * scene_entry->width * scene_entry->height;
+ 		check_pre = malloc(check_pre_bytes);
+@@ -6547,6 +6968,9 @@ void gfx_gpu_draw(const GfxDraw *d) {
+ 	if (check_pre) batch_flush("RECOMP_GFX_CHECK");   /* the check reads this draw's own result */
+ 	t_total += us_now() - td0 - (t_flush - tf0);   /* the flushes inside this draw counted themselves */
+ 
++	if (iso_pre) iso_post_report(d, scene_entry, iso_pre);
++	if (dark_on) dark_post_report(d, scene_entry);
++	if (white_on) white_post_report(d, scene_entry);
+ 	if (check_pre) { gfx_check_draw(d, scene_entry, scene_target.depth != 0, check_pre, check_pre_bytes); free(check_pre); }
+ }
+ 
+diff --git a/runtime/gfx/gfx_soft.c b/runtime/gfx/gfx_soft.c
+index 1ae7811..df2e2e7 100644
+--- a/runtime/gfx/gfx_soft.c
++++ b/runtime/gfx/gfx_soft.c
+@@ -2041,6 +2041,8 @@ static void raster_rows(const Tri *t, const DrawRec *r, int ylo, int yhi) {
+ 			 * (matching real hardware: a depth/shadow prepass that writes no colour at all) */
+ 			if (d->fp_disabled || !target.data) { ST(r, st_nocolor); continue; }   /* (no colour surface: a depth-only scene, the shader ran for its discards) */
+ 			ST(r, st_written);
++			{ static int sp_n = -1; static unsigned sp_fp; if (sp_n < 0) { const char *e = getenv("RECOMP_SOFT_PROBE"); sp_fp = e ? (unsigned)strtoul(e, 0, 16) : 0; sp_n = e ? 0 : 1000000; }   /* D66 diag: RECOMP_SOFT_PROBE=<fprog>: the first 12 pixels written by that program */
++			  if (d->fprog == sp_fp && (sp_n < 12 || (x < 3 && y < 3 && sp_n < 40))) { float dd0[4] = {0}; if (d->blend.present) target_read(x, y, dd0); if (__sync_fetch_and_add(&sp_n, 1) < 12) fprintf(stderr, "softprobe: (%d,%d) interp %d nraw %d blend %d fn %u/%u src %u dst %u c %g %g %g %g dst %g %g %g %g\n", x, y, r->use_interp, nraw, d->blend.present, d->blend.color_func, d->blend.alpha_func, d->blend.color_src, d->blend.color_dst, c[0], c[1], c[2], c[3], dd0[0], dd0[1], dd0[2], dd0[3]); } }
+ 			if (nraw) {   /* raw output words: stored as they are; blending reads them back in the surface's format */
+ 				float dst[4];
+ 				if (d->blend.present) target_read(x, y, dst);
