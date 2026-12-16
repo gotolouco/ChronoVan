@@ -6,7 +6,7 @@
    -Build <name>   a build listed in builds.json (default: the one with status "play")
  Writes logs\bench_<mode>_<stamp>.csv (frame, wall seconds, fps per shot window, from the shot file times),
  logs\bench_<mode>_<stamp>.json (hardware, build and its SHA-256, Nativ commit, mode, exit code, fps mean / min / max from the
- measured frame on, hitch lines over 40 ms), and copies test.log and gaps.json. Exit code is vitarecomp's.
+ measured frame on, frames over 40 ms from the runtime's "hitch N: frame F took T ms" lines), and copies test.log and gaps.json. Exit code is vitarecomp's.
  tools\runner.ps1 only runs phase2_*.ps1 without parameters: run this one by hand, with the runner stopped.
 #>
 param([ValidateSet('paced', 'unpaced', 'stress')][string]$Mode = 'paced', [string]$Build = '')
@@ -94,7 +94,9 @@ $hitches = $null
 $tl = Join-Path $tw 'test.log'
 if (Test-Path $tl) {
   Copy-Item $tl (Join-Path $script:P.LogDir "bench_${Mode}_game_$stamp.log") -Force
-  $hitches = @(Select-String -Path $tl -Pattern 'hitch' -SimpleMatch).Count
+  # only the frame lines count: the "gpu hitch:" lines under them are per-event details (uploads, downloads), many per frame
+  $hf = @(Select-String -Path $tl -Pattern '^\s*hitch \d+: frame (\d+) took ([\d.]+) ms' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+  $hitches = @($hf | Where-Object { $_ -ge $from }).Count
 }
 Copy-Item (Join-Path $tw 'gaps.json') (Join-Path $script:P.LogDir "bench_${Mode}_gaps_$stamp.json") -Force -ErrorAction SilentlyContinue
 
@@ -110,12 +112,12 @@ $report = [ordered]@{
   mode = $Mode; date = (Get-Date -Format s); exit = $rc
   build = $Build; build_sha256 = $hash; nativ_commit = $lock['Commit']
   frames = $frames; measured_from_frame = $from; shots = $shots.Count; windows = $win.Count
-  fps_mean = $fpsMean; fps_min = $fpsMin; fps_max = $fpsMax; hitch_lines_over_40ms = $hitches
+  fps_mean = $fpsMean; fps_min = $fpsMin; fps_max = $fpsMax; hitch_frames_over_40ms = $hitches
   cpu = $cpu; gpu = $gpu; ram_gb = $ram; os = "$($os.Caption) $($os.Version)"
   csv = (Split-Path -Leaf $csv)
 }
 $json = Join-Path $script:P.LogDir "bench_${Mode}_$stamp.json"
 [IO.File]::WriteAllText($json, (New-Object psobject -Property $report | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
-Write-Host ("bench {0}: fps mean {1} (min {2}, max {3}) over {4} windows from frame {5}; hitch lines {6}; exit {7}" -f $Mode, $fpsMean, $fpsMin, $fpsMax, $win.Count, $from, $hitches, $rc)
+Write-Host ("bench {0}: fps mean {1} (min {2}, max {3}) over {4} windows from frame {5}; frames over 40 ms {6}; exit {7}" -f $Mode, $fpsMean, $fpsMin, $fpsMax, $win.Count, $from, $hitches, $rc)
 Write-Host "report: $json"
 exit $rc
