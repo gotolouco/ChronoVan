@@ -16,6 +16,7 @@
 </p>
 
 <p align="center">
+  <a href="#gameplay">Gameplay</a> ·
   <a href="#what-it-is">What it is</a> ·
   <a href="#compatibility">Compatibility</a> ·
   <a href="#controls--vita-sensors">Controls</a> ·
@@ -26,6 +27,18 @@
 </p>
 
 ---
+
+## Gameplay
+
+<p align="center">
+  <img src="assets/media/run-and-jump.gif" alt="Running and double jumps" width="400" />
+  <img src="assets/media/tightrope.gif" alt="Tightrope walk" width="400" />
+</p>
+<p align="center">
+  <img src="assets/media/museum-approach.gif" alt="Rooftop approach to the museum" width="400" />
+  <img src="assets/media/rooftops.gif" alt="Rooftop traversal" width="400" />
+</p>
+<p align="center"><sub>Recorded from the native Windows build (<code>out\PCSA00068_hotkey</code>), 960x544 internal resolution, scaled down to 12 fps GIFs.</sub></p>
 
 ## What it is
 
@@ -132,4 +145,5 @@ powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -WithSave
   the game and are excluded by `.gitignore`.
 - Use only a copy of the game you own, dumped from your own hardware or account.
 - The patches in `patches/` modify Project Nativ (GPL-2.0-or-later) and are distributed under the same licence.
-- `assets/` must hold only original artwork; do not add game logos, renders or screenshots.
+- `assets/` holds original project artwork. `assets/media/` holds a few short, low-resolution gameplay captures of the
+  port running on the maintainer's own copy, for illustration only. No game files can be extracted from them.
