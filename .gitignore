@@ -67,3 +67,19 @@ desktop.ini
 # Logs locais de execu��o (evita expor paths locais e arquivos pesados)
 logs/*
 !logs/.gitkeep
+
+# Probe inputs and sweep state (tools/phase2_*_probe*.ps1, phase2_bug_sweep.ps1): rewritten on every run
+tools/bug_probe.txt
+tools/bug_sweep.txt
+tools/laser_probe.txt
+tools/menu_probe.txt
+tools/shadow_check.txt
+tools/key_groups1.json
+tools/key_list_2000.json
+
+# Local rollback copies of runtime sources (unmodified Project Nativ files, GPL-2.0-or-later): kept on disk, never committed.
+# The diffs against them live in patches/ and tools/patches/*/*.patch|*.diff.
+tools/patches/*/orig/
+# Full copies of the runtime sources of the shadow build (the patches in patches/nativ/ replace them)
+tools/patches/*/clean/
+tools/patches/*/saved/
