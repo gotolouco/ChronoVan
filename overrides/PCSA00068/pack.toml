@@ -1,0 +1,10 @@
+# ChronoVan override of the pack Nativ generates for PCSA00068 (packs.py generate). tools\build.ps1 copies it over
+# <library>\packs\PCSA00068\pack.toml after "vitarecomp import". It has no GENERATED line, so Nativ keeps it instead of
+# making the pack again; MODULES adds libsmart, so its 13 imports resolve to the recompiled module (D9).
+NAME = "Sly Cooper: Thieves in Time™"
+TIER = "experimental"
+MODULES = "libc libgxm_es4 libgpu_es4 libfios2 libsmart"
+
+[versions."1.00"]
+sha256 = "bfe73ae5cbe442a65cbb79832526f8d0a1dd6d757bd3bbd1939cd4106035c3b7"
+status = "supported"
