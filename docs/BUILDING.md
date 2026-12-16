@@ -121,6 +121,9 @@ Do not play while `tools\runner.ps1` is running a job: only one `game_host.exe` 
 |---|---|---|
 | `tools\build.ps1` | The whole build in one command (inputs checked, patch set applied, the 6 pipeline stages, published to `out\`); `-WhatIf` changes nothing | Windows PowerShell 5.1, git |
 | `tools\lib\common.ps1` | Shared helpers: project paths from `project.psd1`, Nativ lock check, build copy, pipeline stages | (dot-sourced by the scripts) |
+| `tools\bench.ps1` | Performance run, `-Mode paced\|unpaced\|stress`: fps per window (CSV) and a JSON report with CPU, GPU, driver, RAM, OS, build hash and Nativ commit | Windows PowerShell 5.1, Nativ `.venv`; `stress` needs `out\saves\autosave1` |
+| `tools\phase2_gxp_dis_prog.ps1` | Disassembles dumped shader programs: `-Fprog <hex> -Vprog <hex> [-Tag name]` (after `phase2_gxp_dis.ps1` built `usse_dis.exe`) | Windows PowerShell 5.1 |
+| `tools\phase2_bug_sweep.ps1` | Fragment-program bisect on a save: `-InputFile <list>.txt -Build <name> -Prefix <tag>` (defaults: `bug_sweep.txt`, diag build) | Nativ `.venv` |
 | `tools\collect-diagnostics.ps1` | ZIP for a bug report: `session.log`, `*.json` reports, GPU / CPU, play build hash, Nativ lock | Windows PowerShell 5.1 |
 | `tools\phase2_play_manual.ps1` | Play by hand with input recording, screenshots and save copies (`jogar.bat` calls it) | Nativ `.venv` |
 | `tools\phase2_reseed.ps1` | Analyze, recompile and build again after a missed function lands in `seeds.txt` | Nativ `.venv` |
