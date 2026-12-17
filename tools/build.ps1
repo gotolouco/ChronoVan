@@ -55,6 +55,11 @@ if (Test-Input $Rif 'RIF licence') {
   if ((Get-Item -LiteralPath $Rif).Length -ne 512) { throw "RIF licence is not 512 bytes: $Rif" }
 }
 $null = Test-Input $Pup 'firmware PUP'
+# absolute paths: the stages run from inside tools\nativ, where a relative path would point elsewhere
+foreach ($n in 'Pkg', 'Rif', 'Pup') {
+  $v = Get-Variable -Name $n -ValueOnly
+  if (Test-Path -LiteralPath $v) { Set-Variable -Name $n -Value (Resolve-Path -LiteralPath $v).Path }
+}
 $null = Get-Build "${title}_$Set"   # the output name must be listed in builds.json
 
 # ---- 2. patch set ----
