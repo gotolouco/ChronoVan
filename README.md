@@ -126,7 +126,10 @@ powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -WithSave
 | [docs/FAQ.md](docs/FAQ.md) | Required files, saves, performance, known visual issues |
 | [docs/RENDER_NOTES.md](docs/RENDER_NOTES.md) | GXM pipeline, F32M patch, light / shadow diagnosis |
 | [patches/README.md](patches/README.md) | What each runtime patch does |
+| [docs/STATUS.md](docs/STATUS.md) | Current state at a glance |
 | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | What does not work yet, and why |
+| [docs/UPSTREAM_PATCHES.md](docs/UPSTREAM_PATCHES.md) | Which runtime patches could go to Project Nativ |
+| [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | How to contribute, report a vulnerability, and behave |
 | [DECISIONS.md](DECISIONS.md) · [docs/decisions/INDEX.md](docs/decisions/INDEX.md) · [VITA_PROJECT_STATE.md](VITA_PROJECT_STATE.md) | Decision log, its index with status, and phase state |
 
 Questions that are not bugs go to [Discussions](https://github.com/gotolouco/ChronoVan/discussions). Bugs: open an issue with the *Bug report* template.
