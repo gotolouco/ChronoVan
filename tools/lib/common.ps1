@@ -85,11 +85,15 @@ function Invoke-Stage {
     $log = Join-Path $script:P.LogDir "20_$Name.log"
     $t0 = Get-Date
     foreach ($k in $Env.Keys) { Set-Item "env:$k" $Env[$k] }
+    $py = Get-Python
     Push-Location $script:P.NativPath
+    # (in 5.1 a native stderr line under ErrorActionPreference 'Stop' ends the caller before the log is written: keep 'Continue' here)
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
-        & (Get-Python) 'pipeline\vitarecomp.py' @StageArgs *> $log
+        & $py 'pipeline\vitarecomp.py' @StageArgs *> $log
         $rc = $LASTEXITCODE
     } finally {
+        $ErrorActionPreference = $eap
         Pop-Location
         foreach ($k in $Env.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
     }
