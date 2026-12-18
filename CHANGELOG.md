@@ -2,6 +2,18 @@
 
 All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build hashes are printed by `tools\build.ps1`.
 
+## [26/12/17]
+
+### Fixed
+- Instanced draws (`sceGxmDrawInstanced`) honour the index wrap and per-instance streams (`patches/gxm_instancing`,
+  D69, in every build set). This removes the yellow shards around Sly, coins and enemies, the dark rectangle around the
+  green laser in Paris and the hard-edged light cones.
+- Play build `PCSA00068_shadow` rebuilt with the fix: 30 FPS paced mean (min 29.9), 4 frames over 40 ms.
+
+### Added
+- `RECOMP_LOG_INSTANCED=1`: logs each instanced draw once (vertex program, index wrap, streams); off by default.
+- `tools/phase2_fx_sweep.ps1` and `tools/phase2_fx_replay.ps1`: effect probes for the job runner.
+
 ## [26/12/16]
 
 ### Added
