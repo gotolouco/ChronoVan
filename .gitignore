@@ -83,3 +83,6 @@ tools/patches/*/orig/
 # Full copies of the runtime sources of the shadow build (the patches in patches/nativ/ replace them)
 tools/patches/*/clean/
 tools/patches/*/saved/
+CLAUDE.md
+tools/bug_probe.txt.bak_20261217
+tools/patches/instlog/gxm_sony.with_log.c
