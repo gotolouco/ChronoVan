@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, developer]
   pull_request:
 jobs:
   parse:
