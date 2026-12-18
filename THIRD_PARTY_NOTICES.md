@@ -31,6 +31,18 @@ its own licence text there. Versions are the ones pinned by the Nativ checkout u
 
 Note: this runtime uses **SDL 3** for audio output and input. SDL2 and FAudio are **not** used by Nativ.
 
+## ChronoVan launcher (`launcher/`, linked into `ChronoVan.exe`)
+
+Built by `launcher\build.ps1` from the copies in `tools/nativ/` (toolchain and `third_party/imgui`); nothing is bundled
+in the repository.
+
+| Software | Version | Licence |
+|---|---|---|
+| [SDL](https://libsdl.org) (SDL 3) | 3.4.16 | zlib |
+| [Dear ImGui](https://github.com/ocornut/imgui) | 1.92.9b | MIT |
+
+No code from Project Nativ's launcher is adapted; the row to add if that changes is in `launcher/README.md`.
+
 ## Build toolchain (Windows)
 
 | Software | Version | Licence |
