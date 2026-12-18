@@ -73,3 +73,4 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D66 | 2026-12-15 | What Chief's own captures of the laser scene show | active |
 | D67 | 2026-12-15 | What blocks the goal and what is needed from Chief | active |
 | D68 | 2026-12-16 | Repository clean up for publication | active |
+| D69 | 2026-12-17 | sceGxmDrawInstanced drawn as the hardware draws it: the yellow shards around Sly | active |
