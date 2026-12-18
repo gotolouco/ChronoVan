@@ -63,7 +63,7 @@ and the decision record.
 
 | Area | State |
 |---|---|
-| Performance | **30 FPS paced** (29.97 mean) / **~81 FPS unpaced** (stress route, `RECOMP_UNPACED`) |
+| Performance | **30 FPS paced** (30 mean, min 29.9) / **~81 FPS unpaced** (stress route, `RECOMP_UNPACED`) |
 | Stability | 20,000+ frame runs, boot → menus → cutscenes → free play, 0 crashes |
 | Audio | **48 kHz** output, 2 ports, no sustained underruns |
 | Save / Load | **Working**: autosave, pause-menu Save Game, Load Game |

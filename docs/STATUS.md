@@ -5,7 +5,7 @@ _Last updated: 2026-12-17._ Short dashboard; the details live in [LIMITATIONS.md
 
 | | |
 |---|---|
-| Release | [`v0.1-in-game`](https://github.com/gotolouco/ChronoVan/releases/tag/v0.1-in-game) |
+| Release | [`v0.2`](https://github.com/gotolouco/ChronoVan/releases/tag/v0.2) |
 | Title | Sly Cooper: Thieves in Time, PCSA00068 (USA) 1.00 |
 | Backend | Project Nativ `1707e50` (pinned in [`tools/nativ.lock`](../tools/nativ.lock)) |
 | Play build | `PCSA00068_shadow` (status `play` in [`builds.json`](../builds.json)) |

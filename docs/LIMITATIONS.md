@@ -14,5 +14,5 @@ decision log ([DECISIONS.md](../DECISIONS.md), index in [decisions/INDEX.md](dec
 | Lighting: hard-edged shapes | Fixed | Shadow quad near Sly (D53, D55); shards, laser rectangle and light cones came from instanced draws (`patches/gxm_instancing`, D69) | None seen on the play build |
 | Lighting: lamp glow | Partial | F32M shadow / glow input read as F32; atlas fix in the play build (D52, D54) | Glow strength may be slightly off |
 | Run-to-run repeatability | Limited | Two identical runs differ even on the fixed clock (D28, D47) | Pixel A/B only works on still scenes |
-| Performance | Works | 30 FPS paced, ~81 FPS unpaced on the dev PC (hardware not recorded yet, AUDIT B-07) | Numbers are not a baseline for other machines |
+| Performance | Works | 30 FPS paced, ~81 FPS unpaced on the dev PC (Ryzen 5 5500 + Radeon RX 7600) | Numbers are not a baseline for other machines |
 | Other regions and versions | Untested | Only PCSA00068 (USA) 1.00 is in `overrides/PCSA00068/pack.toml` | Other dumps may not import or may mis-hook |

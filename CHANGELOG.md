@@ -2,7 +2,7 @@
 
 All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build hashes are printed by `tools\build.ps1`.
 
-## [26/12/17]
+## [v0.2] - 26/12/17
 
 ### Fixed
 - Instanced draws (`sceGxmDrawInstanced`) honour the index wrap and per-instance streams (`patches/gxm_instancing`,
