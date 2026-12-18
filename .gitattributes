@@ -23,3 +23,21 @@ LICENSE text eol=lf
 *.dll binary
 *.bin binary
 *.ppm binary
+
+# Left out of release source archives (git archive / GitHub "Source code"); still in Git on every branch.
+# Development-only: probes, job queue, archived scripts, rollback copies, phase notes.
+tools/archive/** export-ignore
+tools/patches/** export-ignore
+tools/phase2_*.ps1 export-ignore
+tools/*.txt export-ignore
+tools/runner.ps1 export-ignore
+tools/shotdiff.py export-ignore
+tools/probe_toolchain.ps1 export-ignore
+jobs/** export-ignore
+logs/** export-ignore
+VITA_PROJECT_STATE.md export-ignore
+docs/GATE_DECISION.md export-ignore
+docs/analyze_PCSA00068.md export-ignore
+# kept: jogar.bat runs phase2_play_manual.ps1; CI runs phase2_syntax_check.ps1
+tools/phase2_play_manual.ps1 -export-ignore
+tools/phase2_syntax_check.ps1 -export-ignore
