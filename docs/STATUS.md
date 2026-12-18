@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-16._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
+_Last updated: 2026-12-17._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
 ([DECISIONS.md](../DECISIONS.md), indexed in [decisions/INDEX.md](decisions/INDEX.md)).
 
 | | |
@@ -18,9 +18,12 @@ _Last updated: 2026-12-16._ Short dashboard; the details live in [LIMITATIONS.md
 - 578 / 597 imports resolved (96.8 %); 116 / 116 shaders seen in play translate.
 - Front touch on the Binocucom icon with F3 / L3; rear touch with the right mouse button.
 - One-command build (`tools/build.ps1`), CI on pull requests, diagnostics ZIP for bug reports.
+- Instanced effects (glints, coin and jump sparkles) drawn correctly: `sceGxmDrawInstanced` now honours the index wrap and
+  per-instance streams (`patches/gxm_instancing`, D69). Verified on the diag build: the yellow shards around Sly and the
+  dark rectangle around the green laser (Paris laser scene, D58-D67) are gone, 30 FPS paced.
+  **The play build needs a rebuild to get it:** `tools/build.ps1 -Set shadow`.
 
 ## Under active investigation
-- **Hard-edged quad near Sly** in some rooms: bisect by fragment program on a still frame (D37-D40, D43-D66).
 - **Light cones and lamp glow** strength after the shadow atlas fix (D52-D57, D64-D65).
 - Details: [RENDER_NOTES.md](RENDER_NOTES.md).
 
