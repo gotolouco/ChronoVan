@@ -6,6 +6,7 @@ been opened upstream. Base for all of them: Nativ `1707e50`. Line counts are add
 
 | Patch | Kind | Upstream? | Size |
 |---|---|---|---|
+| `gxm_instancing` | Generic GXM draw semantics (`sceGxmDrawInstanced`) | **Candidate, first** (`upstream.diff` ready) | 46 lines |
 | `f32m` | Generic GXM texture decode | **Candidate** | 4 lines |
 | `diag/skip_fprog` | Generic debug switch | **Candidate** | 4 lines |
 | shadow atlas edits (inside `shadow_build`) | Generic GPU-path texture resolution | **Candidate, after splitting** | part of 25 lines |
@@ -15,6 +16,23 @@ been opened upstream. Base for all of them: Nativ `1707e50`. Line counts are add
 | `vm_chunk_commit` | Low-memory Wine VM workaround | No | 146 lines |
 
 ## Candidates
+
+**`gxm_instancing` - draw `sceGxmDrawInstanced` with its index wrap and per-instance streams.** Nativ draws it as one
+plain draw of `count` indices (`o_draw_instanced`, "one instance"). The game's index buffer holds only `wrap` indices,
+so the draw reads past it (garbage vertices: stretched, hard-edged triangles), and streams whose index source is
+INSTANCE_16BIT / INSTANCE_32BIT (2, 3) are read per vertex instead of per instance. The fix unrolls the draw: position
+i reads index `i % wrap` and belongs to instance `i / wrap`; every stream the vertex program reads is copied per position
+into an 8 MB guest scratch ring (`guest_alloc`, once) and drawn with sequential 32-bit indices, so the software and GPU
+paths are untouched. Strip and fan primitives keep the plain path; the instance register stays 0.
+Evidence (D69): `RECOMP_LOG_INSTANCED` showed vertex program `0x10ae0830` drawn with wrap 6 to 240, up to 27 instances,
+stream 1 per instance (stride 68), and indices up to 65535 past a wrap whose largest index is 159; A/B with
+`RECOMP_GPU_SKIP_FPROG` isolated the artifacts to that program. With the fix the artifacts (particle shards, a dark
+rectangle around a laser, hard-edged light cones) are gone and the paced bench holds 30 FPS (min 29.9).
+For the pull request: send [`patches/gxm_instancing/upstream.diff`](../patches/gxm_instancing/upstream.diff), the fix
+only, with generic comments; the `RECOMP_LOG_INSTANCED` switch of `gxm_instancing.diff` can follow separately if wanted.
+It applies on `1707e50`, which is still Nativ's `HEAD` on 2026-12-18. Say in the pull request: tested on one title;
+not checked whether the GPU path copies vertex data at draw time (a draw kept past 8 MB of later instanced draws would
+read a reused ring; never seen); no vertex program seen reads the instance register.
 
 **`f32m` - decode texture base format `0x13000000` (F32M) as F32.** `gfx_soft.c`'s decoder had no case for `0x13` and
 returned opaque magenta; `gxm_sony.c` already sized it at 4 bytes per texel like F32 (`0x12`). The patch adds `0x13` to the
@@ -56,6 +74,7 @@ GPU-versus-software check) could be proposed later, one by one, if Nativ wants t
 `game.img` (D11). It only matters for that test setup, never on a real Windows PC.
 
 ## Order of work (suggested)
+0. `gxm_instancing`: `upstream.diff`, its own pull request (status: proposed).
 1. `f32m` and `skip_fprog`: small, separate pull requests.
 2. The atlas edits, split from `shadow_build`, with the D53 evidence.
 3. `touch_hotkey` reworked as a pack setting.
