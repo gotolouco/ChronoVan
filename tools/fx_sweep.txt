@@ -1,0 +1,7 @@
+# tag|build|switches  (fprog list to drop, or KEY=VALUE environment; empty = control)
+ctl|PCSA00068_diag|
+hot|PCSA00068_hotkey|
+s5fc0|PCSA00068_diag|10ae5fc0
+sbbf0|PCSA00068_diag|10adbaf0
+s0bb0|PCSA00068_diag|10ae0bb0
+s6ad0|PCSA00068_diag|10ad6ad0
