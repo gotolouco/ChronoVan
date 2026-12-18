@@ -1,0 +1,57 @@
+--- a/runtime/gfx/gxm_sony.c
++++ b/runtime/gfx/gxm_sony.c
+@@ -494,9 +494,52 @@
+ 	uint32_t s[16]; streams_of(A0, s);
+ 	draw(A0, s, A1, A2, A3, STK(0));
+ }
+-static void o_draw_instanced(Cpu *c) {   /* (context, primitive, index format, indices, count, index wrap): one instance, as gxm.c */
++/* sceGxmDrawInstanced(context, primitive, index format, indices, count, index wrap). Position i of the draw reads index
++ * i % wrap of the index buffer (which holds only `wrap` indices) and belongs to instance i / wrap; a stream whose index
++ * source is INSTANCE_16BIT or INSTANCE_32BIT (2, 3) steps once per instance, the others (0, 1) per index. The rest of the
++ * runtime knows only plain draws, so the draw is unrolled here into one: each stream the vertex program reads gets a copy
++ * laid out per position (record i = the stream's element for that position, same stride) in a guest scratch ring, and
++ * the copy is drawn with sequential 32-bit indices. Drawn as one plain draw, the wrap was ignored (indices read past the
++ * buffer: garbage vertices) and per-instance streams were read per vertex. The instance register stays 0. Strip and fan
++ * primitives keep the plain path: unrolled, a strip would join its instances. */
++#define INST_RING (8u << 20)
++static uint32_t inst_ring, inst_pos;
++static uint32_t inst_take(uint32_t n) {   /* ring space for one unrolled draw; 0 if it can never fit */
++	n = (n + 15) & ~15u;
++	if (n > INST_RING) return 0;
++	if (!inst_ring) inst_ring = guest_alloc(INST_RING, 16);
++	if (inst_pos + n > INST_RING) inst_pos = 0;
++	uint32_t a = inst_ring + inst_pos; inst_pos += n;
++	return a;
++}
++static void o_draw_instanced(Cpu *c) {
+ 	uint32_t s[16]; streams_of(A0, s);
+-	draw(A0, s, A1, A2, A3, STK(0));
++	uint32_t cx = A0, prim = A1, fmt = A2, idx = A3, count = STK(0), wrap = STK(1);
++	uint32_t pv = RD32(cx + CX_PVSTATE), vp = pv ? RD32(pv) : RD32(cx + CX_VPROG);
++	int list = prim == 0 || prim == 0x04000000u || prim == 0x08000000u || prim == 0x14000000u;   /* triangles, lines, points, triangle edges */
++	if (!vp || !wrap || !count || !list) { draw(cx, s, prim, fmt, idx, count); return; }
++	uint32_t ns = RD32(vp + 0x64), st = RD32(vp + 0x60), per_inst = 0;
++	if (ns > 16) ns = 16;
++	for (uint32_t k = 0; k < ns; k++) if ((RD16(st + 4 * k + 2) & 3u) >= 2) per_inst |= 1u << k;
++	if (!per_inst && count <= wrap) { draw(cx, s, prim, fmt, idx, count); return; }   /* (already a plain draw) */
++	uint32_t total = 4 * count;
++	for (uint32_t k = 0; k < ns; k++) if (s[k] && RD16(st + 4 * k)) total += ((RD16(st + 4 * k) * count) + 15) & ~15u;
++	uint32_t base = inst_take(total);
++	if (!base) { draw(cx, s, prim, fmt, idx, count); return; }   /* (larger than the ring) */
++	uint32_t ib = base, at = base + ((4 * count + 15) & ~15u), u[16];
++	memcpy(u, s, sizeof u);
++	for (uint32_t i = 0; i < count; i++) WR32(ib + 4 * i, i);
++	for (uint32_t k = 0; k < ns; k++) {
++		uint32_t stride = RD16(st + 4 * k);
++		if (!s[k] || !stride) continue;
++		int inst = (per_inst >> k) & 1;
++		for (uint32_t i = 0; i < count; i++) {
++			uint32_t e = inst ? i / wrap : (fmt ? RD32(idx + 4 * (i % wrap)) : RD16(idx + 2 * (i % wrap)));
++			memcpy(G(at + i * stride), G(s[k] + e * stride), stride);
++		}
++		u[k] = at; at += (stride * count + 15) & ~15u;
++	}
++	draw(cx, u, prim, 0x01000000u, ib, count);
+ }
+ /* sceGxmDrawPrecomputed(context, draw): the draw keeps its parameters only as the six VDM words at
+  * +0x14 and its streams patched into its PDS fetch instance ([+4]) through the vertex program's
