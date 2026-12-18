@@ -1,12 +1,13 @@
 # Upstream triage of the runtime patches (B-10)
 
 Which diffs in [`patches/`](../patches/README.md) could go to [Project Nativ](https://github.com/TheLostPantheon/nativ)
-and which only make sense for ChronoVan. Written triage only: `patches/set.json` is unchanged and no pull request has
-been opened upstream. Base for all of them: Nativ `1707e50`. Line counts are added lines in the diff.
+and which only make sense for ChronoVan. `patches/set.json` is unchanged. Nativ takes pull requests from its maintainer only
+(its README, *Contributing*): each candidate goes upstream as an **issue** with the analysis and a link to the commit
+on the fork `gotolouco/nativ`; the maintainer reimplements or reuses it with a `Co-authored-by` line. Base for all of them: Nativ `1707e50`. Line counts are added lines in the diff.
 
 | Patch | Kind | Upstream? | Size |
 |---|---|---|---|
-| `gxm_instancing` | Generic GXM draw semantics (`sceGxmDrawInstanced`) | **Candidate, first** (`upstream.diff` ready) | 46 lines |
+| `gxm_instancing` | Generic GXM draw semantics (`sceGxmDrawInstanced`) | **Proposed**: [issue #175](https://github.com/TheLostPantheon/nativ/issues/175) | 46 lines |
 | `f32m` | Generic GXM texture decode | **Candidate** | 4 lines |
 | `diag/skip_fprog` | Generic debug switch | **Candidate** | 4 lines |
 | shadow atlas edits (inside `shadow_build`) | Generic GPU-path texture resolution | **Candidate, after splitting** | part of 25 lines |
@@ -28,9 +29,9 @@ Evidence (D69): `RECOMP_LOG_INSTANCED` showed vertex program `0x10ae0830` drawn 
 stream 1 per instance (stride 68), and indices up to 65535 past a wrap whose largest index is 159; A/B with
 `RECOMP_GPU_SKIP_FPROG` isolated the artifacts to that program. With the fix the artifacts (particle shards, a dark
 rectangle around a laser, hard-edged light cones) are gone and the paced bench holds 30 FPS (min 29.9).
-For the pull request: send [`patches/gxm_instancing/upstream.diff`](../patches/gxm_instancing/upstream.diff), the fix
-only, with generic comments; the `RECOMP_LOG_INSTANCED` switch of `gxm_instancing.diff` can follow separately if wanted.
-It applies on `1707e50`, which is still Nativ's `HEAD` on 2026-12-18. Say in the pull request: tested on one title;
+For the issue: link the commit of [`patches/gxm_instancing/upstream.diff`](../patches/gxm_instancing/upstream.diff)
+on the fork (branch `gxm-draw-instanced`, commit `7974357`), the fix only, with generic comments; the `RECOMP_LOG_INSTANCED` switch of `gxm_instancing.diff` can follow separately if wanted.
+It applies on `1707e50`, which is still Nativ's `HEAD` on 2026-12-18. Say in the issue: tested on one title;
 not checked whether the GPU path copies vertex data at draw time (a draw kept past 8 MB of later instanced draws would
 read a reused ring; never seen); no vertex program seen reads the instance register.
 
@@ -74,8 +75,8 @@ GPU-versus-software check) could be proposed later, one by one, if Nativ wants t
 `game.img` (D11). It only matters for that test setup, never on a real Windows PC.
 
 ## Order of work (suggested)
-0. `gxm_instancing`: `upstream.diff`, its own pull request (status: proposed).
-1. `f32m` and `skip_fprog`: small, separate pull requests.
+0. `gxm_instancing`: [issue #175](https://github.com/TheLostPantheon/nativ/issues/175) with the fork commit, opened 2026-12-18 (status: proposed).
+1. `f32m` and `skip_fprog`: small, separate issues.
 2. The atlas edits, split from `shadow_build`, with the D53 evidence.
 3. `touch_hotkey` reworked as a pack setting.
 After each one is merged upstream, bump `tools/nativ.lock` and drop the matching patch from `patches/set.json`.
