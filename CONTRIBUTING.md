@@ -9,8 +9,21 @@ Thanks for helping. Three rules come before everything else:
    go into `patches/<name>/` as a diff against the commit pinned in `tools/nativ.lock`, and into `patches/set.json`.
 3. **Windows PowerShell 5.1 is the target.** The runner, `jogar.bat` and CI use 5.1.
 
-## Branches and pull requests
-- Branch from `main` (`fix/...`, `feat/...`, `docs/...`); open a pull request to `main`.
+## Branches
+| Branch | For | Receives |
+|---|---|---|
+| `developer` | All work: patches, probes (`tools/phase2_*`), fixes, docs, the PowerShell flow | Every pull request |
+| `main` | Players: the stable state and the Launcher | Validated releases (merge from `developer` + tag) and Launcher updates |
+
+- **Every pull request targets `developer`.** Pull requests with patches, probes or fixes against `main` are retargeted.
+- A runtime patch reaches `main` only when it is in every set of `patches/set.json` on `developer`, validated on the
+  play build, and recorded as a decision (`DECISIONS.md`).
+- `README.md` differs between the branches: `main` keeps the player README. When merging `developer` into `main`, keep
+  `main`'s `README.md`.
+- Paths marked `export-ignore` in `.gitattributes` stay in Git but are left out of the release source archives.
+
+## Pull requests
+- Branch from `developer` (`fix/...`, `feat/...`, `docs/...`); open a pull request to `developer`.
 - Small, atomic commits, one finding or change each, with an imperative title and a prefix:
   `fix:`, `feat:`, `docs:`, `ci:`, `chore:`, `refactor:`.
 - CI must be green: the PowerShell parse check and the Markdown link check.
