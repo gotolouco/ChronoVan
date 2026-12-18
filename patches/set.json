@@ -1,10 +1,36 @@
 {
   "base": "1707e5053045694b11986464cfa5819efdcf0e70",
-  "order": ["f32m", "touch_hotkey", "diag", "shadow_build", "bugmark_f11", "diag_effects"],
+  "order": [
+    "f32m",
+    "touch_hotkey",
+    "diag",
+    "shadow_build",
+    "bugmark_f11",
+    "diag_effects",
+    "gxm_instancing"
+  ],
   "rules": [
-    { "patch": "shadow_build", "replaces": ["f32m", "touch_hotkey"] },
-    { "patch": "diag_effects", "requires": ["shadow_build", "bugmark_f11"], "contains": ["diag"] },
-    { "patch": "vm_chunk_commit", "onlyOn": "wine" }
+    {
+      "patch": "shadow_build",
+      "replaces": [
+        "f32m",
+        "touch_hotkey"
+      ]
+    },
+    {
+      "patch": "diag_effects",
+      "requires": [
+        "shadow_build",
+        "bugmark_f11"
+      ],
+      "contains": [
+        "diag"
+      ]
+    },
+    {
+      "patch": "vm_chunk_commit",
+      "onlyOn": "wine"
+    }
   ],
   "files": {
     "f32m": "f32m/f32m.diff",
@@ -13,12 +39,28 @@
     "shadow_build": "shadow_build/shadow_build.patch",
     "bugmark_f11": "bugmark_f11/bugmark_f11.patch",
     "diag_effects": "diag_effects/diag_effects.patch",
-    "vm_chunk_commit": "vm_chunk_commit/win32_chunk_commit.patch"
+    "vm_chunk_commit": "vm_chunk_commit/win32_chunk_commit.patch",
+    "gxm_instancing": "gxm_instancing/gxm_instancing.diff"
   },
   "sets": {
-    "f32m": ["f32m"],
-    "hotkey": ["f32m", "touch_hotkey"],
-    "shadow": ["shadow_build"],
-    "diag": ["shadow_build", "bugmark_f11", "diag_effects"]
+    "f32m": [
+      "f32m",
+      "gxm_instancing"
+    ],
+    "hotkey": [
+      "f32m",
+      "touch_hotkey",
+      "gxm_instancing"
+    ],
+    "shadow": [
+      "shadow_build",
+      "gxm_instancing"
+    ],
+    "diag": [
+      "shadow_build",
+      "bugmark_f11",
+      "diag_effects",
+      "gxm_instancing"
+    ]
   }
 }
