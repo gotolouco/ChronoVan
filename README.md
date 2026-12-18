@@ -68,7 +68,7 @@ and the decision record.
 | Audio | **48 kHz** output, 2 ports, no sustained underruns |
 | Save / Load | **Working**: autosave, pause-menu Save Game, Load Game |
 | GXM shaders | 116 / 116 seen in play translate; F32M textures decoded |
-| GXM lighting / shadows | **In progress**: glow pass identified; hard-edged quad near Sly under investigation ([docs/RENDER_NOTES.md](docs/RENDER_NOTES.md)) |
+| GXM lighting / shadows | **Working**: shadow atlas (D52-D55) and instanced effects (D69); lamp glow strength may be slightly off ([docs/RENDER_NOTES.md](docs/RENDER_NOTES.md)) |
 | Front touch (Binocucom) | Working via F3 / L3 quick tap |
 | Imports resolved | 578 / 597 (96.8 %) |
 | Online (PSN, Cross-Save), AR camera | Not supported; the game's offline dialogs handle it |

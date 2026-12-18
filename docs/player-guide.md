@@ -30,4 +30,4 @@ They live in `%LOCALAPPDATA%\ProjectNativ\Nativ\library\decrypted\PCSA00068\reco
 `phase2_play_manual.ps1` backs that folder up at start and copies every save the game writes to `out\saves\manual_<stamp>\`.
 
 ## Known issues
-A hard-edged rectangle near Sly in some rooms (see [RENDER_NOTES.md](RENDER_NOTES.md)), lamp glow slightly off, PSN / Cross-Save menus answering as offline. See also the [FAQ](FAQ.md).
+Lamp glow slightly off (see [RENDER_NOTES.md](RENDER_NOTES.md)), PSN / Cross-Save menus answering as offline. See also the [FAQ](FAQ.md).
