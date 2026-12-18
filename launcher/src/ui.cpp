@@ -200,7 +200,10 @@ bool app_init(SDL_Window *window) {
     return true;
 }
 
-void app_shutdown() { g_job.kill(); }
+void app_shutdown() {
+    if (g_task == Task::Play) g_job.release();   // closing the launcher does not close the game
+    else g_job.kill();
+}
 
 void app_frame() {
     // finished file dialog
