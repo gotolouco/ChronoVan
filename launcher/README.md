@@ -23,7 +23,7 @@ The window code does not change between phases: only `engine_command()` in `src/
 | `chronovan.manifest` | asInvoker, UTF-8 code page, per-monitor DPI |
 | `src/main.cpp` | SDL window, GPU device, Dear ImGui frame loop |
 | `src/ui.cpp` | The four actions, progress bar, status line and log |
-| `src/engine.cpp` | `Job`: a hidden child process read line by line on a worker thread (SDL 3 process API) |
+| `src/engine.cpp` | `Job`: a hidden child process read line by line on a worker thread. Windows: `CreateProcessW` with `CREATE_NO_WINDOW`, in a job object; elsewhere: SDL 3 process API |
 | `src/project.cpp` | Finds the checkout (walks up to `.chronovan`), reads `project.psd1` and `builds.json`; player settings |
 
 Player settings (PKG, RIF and PUP paths) live in `%APPDATA%\ChronoVan\Launcher\launcher.ini` (`SDL_GetPrefPath`), never
@@ -56,10 +56,10 @@ The executable is not committed. Releases attach it.
 
 ## Open points (Phase 1)
 
-- Not built with llvm-mingw yet: the sources pass a syntax check against SDL 3.4.16 and Dear ImGui 1.92.9b headers from
-  `tools\nativ` (g++ on Linux). The first `launcher\build.ps1` run on Windows is the real test.
-- PowerShell is started with `-WindowStyle Hidden`; a console may flash for a moment. If it does, the fix is a
-  Windows-only `CREATE_NO_WINDOW` start in `engine.cpp`.
+- Built and opened on Windows with llvm-mingw (2026-12-17).
+- Console flash: fixed. PowerShell is started with `CREATE_NO_WINDOW` (it is a console program and the launcher is not,
+  so Windows used to open a console for it). Cancel ends the whole process group (job object); closing the launcher
+  while the game runs leaves the game running.
 - `Write-Host` lines of `build.ps1` are expected on the redirected stdout; the progress bar does not depend on them.
 - No icon yet: an `.ico` made from the ChronoVan logo goes into `chronovan.rc` later. Only ChronoVan's own branding is
   used; no game art.
