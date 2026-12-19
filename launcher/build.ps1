@@ -4,7 +4,7 @@
    powershell -ExecutionPolicy Bypass -File launcher\build.ps1 [-DebugBuild] [-Clean]
    powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -Package [-Version v0.3]
  -Package also writes out\ChronoVan-<version>-windows.zip for the release: the committed tree of HEAD as git archive
- gives it (export-ignore paths left out) with ChronoVan.exe and SDL3.dll at its root. <version> defaults to
+ gives it (export-ignore paths left out, then the development files named in $drop below) with ChronoVan.exe and SDL3.dll at its root. <version> defaults to
  git describe --tags --always. Uncommitted changes are not in the zip.
  Needs tools\nativ set up (docs/BUILDING.md section 3): llvm-mingw and SDL 3 from tools\nativ\toolchain, Dear ImGui and
  stb_image from tools\nativ\third_party. Nothing new to install.
@@ -101,6 +101,19 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 Invoke-Tool git @('-C', $root, 'archive', '--format=zip', '-o', $src, 'HEAD') 'git archive'
 Expand-Archive -LiteralPath $src -DestinationPath $stage -Force
 Remove-Item -LiteralPath $src -Force
+# the player runs the launcher and the scripts it starts: development files stay in Git and in GitHub's source archive
+$drop = @('.github', '.gitattributes', '.gitignore', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'DECISIONS.md', 'launcher',
+          'assets\media', 'assets\chronovan-logo.webp', 'assets\chronovan.ico',
+          'docs\decisions', 'docs\INPUT_MAP.md', 'docs\RENDER_NOTES.md', 'docs\STATUS.md', 'docs\UPSTREAM_PATCHES.md',
+          'patches\README.md', 'patches\gxm_instancing\upstream.diff',
+          'tools\bench.ps1', 'tools\phase2_syntax_check.ps1')
+foreach ($d in $drop) { $p = Join-Path $stage $d; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
+Get-ChildItem -LiteralPath $stage -Recurse -Force -Filter '.gitkeep' | Remove-Item -Force
+# what the launcher and its scripts open at run time must still be there
+$keep = @('.chronovan', 'project.psd1', 'builds.json', 'CHANGELOG.md', 'docs\BUILDING.md', 'docs\player-guide.md', 'patches\set.json',
+          'overrides\PCSA00068\pack.toml', 'assets\fonts', 'assets\launcher\ui', 'tools\build.ps1', 'tools\setup.ps1', 'tools\nativ.lock',
+          'tools\lib\common.ps1', 'tools\phase2_play_manual.ps1', 'tools\collect-diagnostics.ps1', 'tools\ppm2png.py')
+foreach ($n in $keep) { if (-not (Test-Path -LiteralPath (Join-Path $stage $n))) { throw "the release zip would lack $n" } }
 Copy-Item -LiteralPath $exe, (Join-Path $out 'SDL3.dll') -Destination $stage -Force
 $zip = Join-Path $root "out\ChronoVan-$Version-windows.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }

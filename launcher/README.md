@@ -102,7 +102,10 @@ powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -Package -Version v0
 ```
 
 Writes `out\ChronoVan-v0.3-windows.zip`: the committed tree of `HEAD` as `git archive` gives it (the `export-ignore`
-paths of `.gitattributes` left out) with `ChronoVan.exe` and `SDL3.dll` at its root. A player extracts it, sets up
+paths of `.gitattributes` left out) with `ChronoVan.exe` and `SDL3.dll` at its root. Files only a developer needs
+(`.github`, `launcher\`, `DECISIONS.md`, the demo GIFs, most of `docs\`, probes) are dropped by the `$drop` list of
+`build.ps1`, which then checks that what the launcher opens at run time is still there; they stay in Git and in
+GitHub's source archive. A player extracts it, sets up
 Project Nativ once in `tools\nativ` (the launcher names what is missing) and starts `ChronoVan.exe`. Run it from `main`
 with a clean tree; attach the zip to the GitHub release.
 
