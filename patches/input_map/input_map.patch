@@ -1,0 +1,182 @@
+--- a/runtime/ui/window.c
++++ b/runtime/ui/window.c
+@@ -162,7 +162,7 @@
+  * while these keep coming and lapses 0.25 s after the last (a paused game stops them too) */
+ void window_tilt_tick(int kind) { tilt_kind = kind; __atomic_store_n(&tilt_tick_ns, SDL_GetTicksNS(), __ATOMIC_RELAXED); }
+ enum { KB_MOVE_UP, KB_MOVE_DOWN, KB_MOVE_LEFT, KB_MOVE_RIGHT };   /* the first four bindings: the left stick */
+-typedef struct { const char *key, *label, *def; uint32_t bit; SDL_Keycode kc; int held; } KbBind;
++typedef struct { const char *key, *label, *def; uint32_t bit; SDL_Keycode kc; int held; SDL_Scancode sc; } KbBind;   /* (sc: only under RECOMP_INPUT_MAP) */
+ static KbBind kb_binds[] = {
+ 	{"bind_move_up", "Move forward (left stick)", "W", 0}, {"bind_move_down", "Move back", "S", 0},
+ 	{"bind_move_left", "Move left", "A", 0}, {"bind_move_right", "Move right", "D", 0},
+@@ -193,6 +193,64 @@
+ /* a binding changes in the shared settings, or in this game's own file when it has its own ("bindings_own") */
+ static int binds_own(void) { return settings_int("bindings_own", 0) != 0; }
+ static void bind_put(const char *key, const char *v) { if (binds_own()) settings_set_own(key, v); else settings_set_str(key, v); }
++/* RECOMP_INPUT_MAP=<dir>: the launcher's keyboard and controller profiles are then the only source of the bindings (settings.ini's bind_*
++ * and padbind_* are ignored; the menu's Controls page shows them and changes nothing). Files in <dir>, settings.ini's own kind of line (key = value):
++ *   keyboard.ini  kbscan_<action> = an SDL scancode name ("W", "Space", "Left Shift") or none; absent: the default key. Keys by position, not by letter.
++ *   <guid>.ini    padbind_<action> = an SDL gamepad button name (padbind.h) or none; <guid> is SDL_GUIDToString of the pad in use;
++ *                 default.ini when that pad has no file of its own. Absent: the default (padbind.h).
++ * A line or name that cannot be used is logged once and that action takes its default; a host key (F1 F2 F3 F5 F7 F10 F12 Esc) is never taken.
++ * A scripted run (RECOMP_HEADLESS) ignores the variable. shortcut: files are read again when the menu closes and when a pad is plugged
++ * in, not watched; upgrade if the launcher needs live edits. */
++typedef struct { char k[40][32], v[40][32]; int n; } ImFile;
++static const char *im_dir(void) {
++	static const char *d = (const char *)1;
++	if (d == (const char *)1) { d = getenv("RECOMP_INPUT_MAP"); if (!d || !*d || getenv("RECOMP_HEADLESS")) d = NULL; }
++	return d;
++}
++int window_input_map(void) { return im_dir() != NULL; }
++static char im_guid[40];   /* SDL_GUIDToString of the pad in use ("": none) */
++static int im_host_key(SDL_Scancode s) { return s == SDL_SCANCODE_F1 || s == SDL_SCANCODE_F2 || s == SDL_SCANCODE_F3 || s == SDL_SCANCODE_F5 || s == SDL_SCANCODE_F7 || s == SDL_SCANCODE_F10 || s == SDL_SCANCODE_F12 || s == SDL_SCANCODE_ESCAPE; }
++static void im_warn(const char *file, const char *what) {   /* each message once per run */
++	static char seen[16][128]; static int n; char m[128]; snprintf(m, sizeof m, "%s: %s", file, what);
++	for (int i = 0; i < n; i++) if (!strcmp(seen[i], m)) return;
++	if (n < 16) snprintf(seen[n++], sizeof seen[0], "%s", m);
++	fprintf(stderr, "input map: %s\n", m);
++}
++static char *im_trim(char *s) { s += strspn(s, " \t"); char *e = s + strlen(s); while (e > s && strchr(" \t\r\n", e[-1])) *--e = 0; return s; }
++static int im_read(const char *name, ImFile *f) {   /* 1: the file was there */
++	char path[1024], line[256], what[64]; const char *d = im_dir(); f->n = 0;
++	snprintf(path, sizeof path, "%s%s%s", d, strchr("/\\", d[strlen(d) - 1]) ? "" : "/", name);
++	FILE *fp = fopen(path, "r");
++	if (!fp) return 0;
++	for (int ln = 1; fgets(line, sizeof line, fp); ln++) {
++		char *s = im_trim(line), *eq = strchr(s, '=');
++		if (!*s || *s == '#' || *s == ';') continue;
++		if (!eq || f->n == 40) { snprintf(what, sizeof what, "line %d ignored", ln); im_warn(name, what); continue; }
++		*eq = 0; snprintf(f->k[f->n], sizeof f->k[0], "%s", im_trim(s)); snprintf(f->v[f->n], sizeof f->v[0], "%s", im_trim(eq + 1)); f->n++;
++	}
++	fclose(fp);
++	return 1;
++}
++static const char *im_get(const char *key, void *u) { const ImFile *f = u; for (int i = 0; i < f->n; i++) if (!strcmp(f->k[i], key)) return f->v[i]; return NULL; }
++static void im_apply(void) {   /* the files over what kb_reload read from settings */
++	ImFile kf, pf; char k[40], fn[48], what[96];
++	im_read("keyboard.ini", &kf);
++	for (int i = 0; i < KB_N; i++) {
++		snprintf(k, sizeof k, "kbscan_%s", kb_binds[i].key + 5);   /* (bind_<action>) */
++		const char *v = im_get(k, &kf); SDL_Scancode sc = SDL_SCANCODE_UNKNOWN;
++		if (v && !strcasecmp(v, "none")) sc = SDL_SCANCODE_UNKNOWN;
++		else if (!v || (sc = SDL_GetScancodeFromName(v)) == SDL_SCANCODE_UNKNOWN) {
++			if (v) { snprintf(what, sizeof what, "%s = %s is not a key name, the default is used", k, v); im_warn("keyboard.ini", what); }
++			sc = SDL_GetScancodeFromName(kb_binds[i].def);
++		} else if (im_host_key(sc)) { snprintf(what, sizeof what, "%s = %s is a host key, left unbound", k, v); im_warn("keyboard.ini", what); sc = SDL_SCANCODE_UNKNOWN; }
++		for (int j = 0; j < i && sc != SDL_SCANCODE_UNKNOWN; j++) if (kb_binds[j].sc == sc) { snprintf(what, sizeof what, "%s = %s is taken by %s, left unbound", k, v ? v : "", kb_binds[j].key); im_warn("keyboard.ini", what); sc = SDL_SCANCODE_UNKNOWN; }
++		kb_binds[i].sc = sc; kb_binds[i].kc = sc != SDL_SCANCODE_UNKNOWN ? SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false) : SDLK_UNKNOWN;
++	}
++	snprintf(fn, sizeof fn, "%s.ini", im_guid);
++	if (!im_guid[0] || !im_read(fn, &pf)) { snprintf(fn, sizeof fn, "default.ini"); im_read(fn, &pf); }
++	for (int i = 0; i < pf.n; i++) if (!strncmp(pf.k[i], "padbind_", 8) && pb_input_parse(pf.v[i]) == -2) { snprintf(what, sizeof what, "%s = %s is not a button name, the default is used", pf.k[i], pf.v[i]); im_warn(fn, what); }
++	pb_resolve(&pbind, im_get, &pf, shoulders_swapped);
++}
+ static void kb_reload(void) {   /* the bindings from settings (at start, and when the menu closes: a rebind may have changed them) */
+ 	for (int i = 0; i < KB_N; i++) {
+ 		char b[48]; const char *name = settings_str(kb_binds[i].key, kb_binds[i].def, b, sizeof b);
+@@ -201,28 +259,31 @@
+ 	}
+ 	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
+ 	char pb[32]; pb_resolve(&pbind, pb_get, pb, shoulders_swapped); pb_loaded = 1;
++	if (im_dir()) im_apply();
+ }
+ int window_kb_count(void) { return KB_N; }
+ const char *window_kb_label(int i) { return i >= 0 && i < KB_N ? kb_binds[i].label : ""; }
+ const char *window_kb_key_name(int i) { return i >= 0 && i < KB_N ? SDL_GetKeyName(kb_binds[i].kc) : ""; }
+ void window_kb_bind(int i, SDL_Keycode k) {   /* the menu's Rebind: that action now on that key (a key another action had is taken from it) */
+-	if (i < 0 || i >= KB_N || k == SDLK_UNKNOWN || k == SDLK_F10 || k == SDLK_ESCAPE) return;   /* (the menu's own keys stay the menu's) */
++	if (im_dir() || i < 0 || i >= KB_N || k == SDLK_UNKNOWN || im_host_key(SDL_GetScancodeFromKey(k, NULL))) return;   /* (the host's own keys stay the host's: F1 F2 F3 F5 F7 F10 F12 Esc; with RECOMP_INPUT_MAP the launcher binds) */
+ 	for (int j = 0; j < KB_N; j++) if (j != i && kb_binds[j].kc == k) { kb_binds[j].kc = SDLK_UNKNOWN; bind_put(kb_binds[j].key, ""); }
+ 	kb_binds[i].kc = k; bind_put(kb_binds[i].key, SDL_GetKeyName(k)); settings_save();
+ }
+-void window_kb_reset(void) { for (int i = 0; i < KB_N; i++) bind_put(kb_binds[i].key, kb_binds[i].def); settings_save(); kb_reload(); }
++void window_kb_reset(void) { if (im_dir()) return; for (int i = 0; i < KB_N; i++) bind_put(kb_binds[i].key, kb_binds[i].def); settings_save(); kb_reload(); }
+ /* the controller's side, for the Controls page (overlay.cpp): action a's input (an id: SDL_GamepadButton, or 32/33 the
+  * triggers, -1 none). The page labels them with the pad's own names; the file has SDL's */
+ int window_pad_count(void) { return PBA_N; }
+ int window_pad_input(int a) { if (!pb_loaded) kb_reload(); return a >= 0 && a < PBA_N ? pbind.in[a] : PBI_NONE; }
+ static void pad_store(int a) { char k[24]; bind_put(pb_key(a, k, sizeof k), pb_input_name(pbind.in[a])); }
+ int window_pad_bind(int a, int input) {   /* the action that lost the input to it, -1 none */
++	if (im_dir()) return -1;
+ 	if (!pb_loaded) kb_reload();
+ 	PadBinds was = pbind; const int other = pb_set(&pbind, a, input);
+ 	if (memcmp(&was, &pbind, sizeof pbind)) { pad_store(a); if (other >= 0) pad_store(other); settings_save(); }
+ 	return other;
+ }
+ void window_pad_reset(void) {   /* every controller button back to the default (an empty value reads as the default, in the shared set or this game's own) */
++	if (im_dir()) return;
+ 	for (int a = 0; a < PBA_N; a++) { char k[24]; pb_key(a, k, sizeof k); if (binds_own()) settings_set_own(k, ""); else settings_set_str(k, ""); }
+ 	settings_save(); kb_reload();
+ }
+@@ -230,7 +291,7 @@
+ /* "Different buttons for this game": on, this game's file gets a copy of the buttons in use (keys and controller), which
+  * the shared set no longer moves; off, that copy is dropped and the shared set reads again */
+ void window_binds_set_own(int on) {
+-	if (on == binds_own()) return;
++	if (im_dir() || on == binds_own()) return;
+ 	if (on) {
+ 		if (!pb_loaded) kb_reload();
+ 		settings_set_own("bindings_own", "1");
+@@ -285,7 +346,7 @@
+ 	window_set_raw_look(!window_raw_look());
+ 	overlay_toast_titled("Mouse aim", raw_look ? "Direct: the game turns as far as the mouse moves [F8]" : "Stick: the mouse drives the right stick [F8]", 3.0);
+ }
+-static int kb_find(SDL_Keycode k) { for (int i = 0; i < KB_N; i++) if (kb_binds[i].kc == k && k != SDLK_UNKNOWN) return i; return -1; }
++static int kb_find(SDL_Keycode k, SDL_Scancode sc) { for (int i = 0; i < KB_N; i++) if (im_dir() ? sc != SDL_SCANCODE_UNKNOWN && kb_binds[i].sc == sc : kb_binds[i].kc == k && k != SDLK_UNKNOWN) return i; return -1; }
+ 
+ /* ---- aspect modes (the overlay's Display page, settings key "aspect"): how the Vita's 960x544
+  * picture meets a window of any other shape. fit (today's default): letterbox, the whole picture
+@@ -1200,7 +1261,7 @@
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) { extern void camera_light_toggle(void); camera_light_toggle(); }   /* the rear camera's lamp (camera.c: Uncharted's hold-it-to-the-light puzzles) */
+ 			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F2) { extern void gfx_gpu_render_scale_cycle(void); gfx_gpu_render_scale_cycle(); }   /* the GPU backend's internal resolution, 1x -> 2x -> ... -> 6x, from the next frame */
+ 			if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP) {   /* the bound keys (kb_binds) */
+-				int i = kb_find(e.key.key), dn = e.type == SDL_EVENT_KEY_DOWN;
++				int i = kb_find(e.key.key, e.key.scancode), dn = e.type == SDL_EVENT_KEY_DOWN;
+ 				if (i >= 0) {
+ 					kb_binds[i].held = dn;
+ 					if (kb_binds[i].bit && !display_pstv_active()) { if (dn) buttons |= kb_binds[i].bit; else buttons &= ~kb_binds[i].bit; }   /* (the PS TV layout: a controller's only, kbm_used) */
+@@ -1214,8 +1275,15 @@
+ 				int a = SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL) && SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_ACCEL, true);
+ 				pad_gyro = g && a;
+ 				fprintf(stderr, "gamepad: %s%s%s\n", SDL_GetGamepadName(pad) ? SDL_GetGamepadName(pad) : "?", SDL_GetNumGamepadTouchpads(pad) > 0 ? ", touchpad" : "", pad_gyro ? ", gyro" : "");
++				SDL_GUIDToString(SDL_GetJoystickGUIDForID(e.gdevice.which), im_guid, sizeof im_guid);   /* (RECOMP_INPUT_MAP: this pad's profile) */
++				if (im_dir()) { kb_reload(); fprintf(stderr, "input map: pad %s\n", im_guid); }
+ 			}
+ 			if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = 0; __atomic_store_n(&pad_connected, 0, __ATOMIC_RELAXED); pad_gyro = 0; motion_lost(); gamepad_touch_release(); buttons = 0; for (int i = 0; i < 4; i++) { sticks[i] = 128; pad_raw[i] = 0; } }
++			if (e.type == SDL_EVENT_GAMEPAD_REMOVED && !pad) {   /* ours went: a pad still plugged in takes over, by its own ADDED (and its own profile) */
++				int n = 0; SDL_JoystickID *ids = SDL_GetGamepads(&n);
++				if (ids && n > 0) { SDL_Event ev; SDL_zero(ev); ev.type = SDL_EVENT_GAMEPAD_ADDED; ev.gdevice.which = ids[0]; SDL_PushEvent(&ev); }
++				SDL_free(ids); im_guid[0] = 0; if (im_dir()) kb_reload();
++			}
+ 			if (e.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE) {
+ 				if (e.gsensor.sensor == SDL_SENSOR_ACCEL) motion_feed_accel(e.gsensor.data, e.gsensor.sensor_timestamp);
+ 				else if (e.gsensor.sensor == SDL_SENSOR_GYRO) motion_feed_gyro(e.gsensor.data, e.gsensor.sensor_timestamp);
+--- a/runtime/ui/overlay.cpp
++++ b/runtime/ui/overlay.cpp
+@@ -196,7 +196,7 @@
+ extern "C" { int window_kb_count(void); const char *window_kb_label(int i); const char *window_kb_key_name(int i);
+              void window_kb_bind(int i, SDL_Keycode k); void window_kb_reset(void); int window_kbm_active(void);
+              int window_pad_count(void); int window_pad_input(int a); int window_pad_bind(int a, int input); void window_pad_reset(void);
+-             int window_binds_own(void); void window_binds_set_own(int on); void window_set_pad_labeller(const char *(*f)(int input)); }
++             int window_binds_own(void); int window_input_map(void); void window_binds_set_own(int on); void window_set_pad_labeller(const char *(*f)(int input)); }
+ static const char *pad_input_label(int in);   /* (below, with pad_names) */
+ /* the Controls page's name for a controller action: the keyboard table's own words, then the four a keyboard has no use for */
+ static const char *pad_action_label(int a) {
+@@ -536,6 +536,9 @@
+ 	}
+ 	section_label("Buttons");
+ 	window_set_pad_labeller(pad_input_label);
++	const bool managed = window_input_map() != 0;   // (RECOMP_INPUT_MAP: the launcher's profiles are the only source; shown here, changed there)
++	if (managed) ImGui::TextDisabled("Keys and buttons are set in the ChronoVan launcher, under Controls.");
++	ImGui::BeginDisabled(managed);
+ 	if (g_prebind_end > 0 && --g_prebind_end == 0) g_prebind = -1;
+ 	if (ImGui::BeginTable("binds", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+ 		ImGui::TableSetupColumn("Action"); ImGui::TableSetupColumn("Key"); ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+@@ -571,6 +574,7 @@
+ 		{ bool own = window_binds_own() != 0; if (ui::toggle("bo", &own)) window_binds_set_own(own ? 1 : 0); }
+ 		ui::rows_end();
+ 	}
++	ImGui::EndDisabled();
+ 	section_label("The game's controls");
+ 	reference_table("controls", window_controls_count, window_controls_row);
+ 	section_label("Shortcuts");

@@ -2,6 +2,10 @@
 # Compatible with Windows PowerShell 5.1 (runner, jogar.bat and CI use 5.1).
 Set-StrictMode -Version Latest
 
+# The launcher reads this output through a pipe. Windows PowerShell writes it in the console's code page (850 here), which
+# breaks accents in its own messages: send UTF-8. No console, no change.
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+
 $script:Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 function Assert-Project {
@@ -24,6 +28,9 @@ function Assert-Project {
         LogDir     = Join-Path $script:Root $script:Cfg.LogDir
         BuildsFile = Join-Path $script:Root $script:Cfg.BuildsFile
     }
+    # the portable Git that tools\setup.ps1 installs: first on PATH for this script and everything it starts
+    $git = Join-Path $script:Root 'tools\git\cmd'
+    if ((Test-Path -LiteralPath $git) -and -not ($env:PATH -like "$git;*")) { $env:PATH = "$git;$env:PATH" }
     return $script:Root
 }
 

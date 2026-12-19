@@ -74,3 +74,7 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D67 | 2026-12-15 | What blocks the goal and what is needed from Chief | active |
 | D68 | 2026-12-16 | Repository clean up for publication | active |
 | D69 | 2026-12-17 | sceGxmDrawInstanced drawn as the hardware draws it: the yellow shards around Sly | active |
+| D70 | 2026-12-19 | The launcher installs Git, Nativ, the toolchain and Python by itself | active |
+| D71 | 2026-12-19 | An interrupted build is put back by the next one; one build at a time | active |
+| D72 | 2026-12-19 | Close confirmation, a way out of a failed build, SECURITY.md for the launcher | active |
+| D73 | 2026-12-19 | Controller profiles and key rebinding in the launcher, one folder the game reads | active |

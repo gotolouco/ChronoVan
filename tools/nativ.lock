@@ -3,3 +3,7 @@ LlvmMingw=20261006
 Sdl=3.4.16
 Ffmpeg=7.1.1
 Firmware=3.74
+NativRelease=v0.1.6
+NativReleaseSha256=d011c22923e062fe492c2f00e9e3bf6ff75c449e3b599c3e80632086ff3d4cfd
+MinGit=2.56.1.2
+MinGitSha256=e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28

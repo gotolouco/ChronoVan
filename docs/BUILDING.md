@@ -25,6 +25,18 @@ from elsewhere.
 
 ## 3. Set up Nativ
 
+The launcher does this by itself on the first Build. By hand, the same in one command:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1          # -WhatIf: only says what it would do
+```
+
+`tools\setup.ps1` installs, from downloads pinned with their SHA-256 in `tools\nativ.lock`: a portable Git (MinGit) in
+`tools\git` (Assert-Project puts it first on PATH), Project Nativ at the locked commit in `tools\nativ`, the toolchain
+and Python of Nativ's Windows release made from that same commit (`NativRelease`), and `tools\nativ\.venv` made from
+that Python. A part that already exists is left as it is, so an existing checkout is never touched. It downloads about
+300 MB once and needs no administrator rights. Manual equivalent:
+
 ```powershell
 git clone https://github.com/TheLostPantheon/nativ tools\nativ
 cd tools\nativ

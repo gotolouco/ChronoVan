@@ -1,0 +1,69 @@
+// input_profiles.h - the player's keyboard and controller bindings: presets, capture, conflicts and the files the game reads
+// (docs/INPUT_MAP.md). Nothing is drawn here and nothing is game content: ui.cpp only shows this state and forwards clicks.
+// Guest function = key, physical input = value. Keys are SDL scancodes, pad inputs are SDL gamepad button names.
+#pragma once
+#include <SDL3/SDL.h>
+
+#include <string>
+#include <vector>
+
+namespace input {
+
+enum class Kind { Keyboard, Pad, Default };
+enum class Family { Xbox, PlayStation4, PlayStation3, SwitchPro, Generic };
+enum class Role { Guest, Touch, Host };   // Guest: the player binds it. Touch (L2, R2): follows its neighbour, may be swapped. Host: fixed
+
+struct Action {
+    const char *id;      // the file's key suffix: padbind_<id>, kbscan_<id>
+    const char *label;
+    Role role;
+};
+
+struct Device {
+    Kind kind = Kind::Pad;
+    std::string id;          // "keyboard", "default", or SDL_GUIDToString of the pad
+    std::string name;
+    Family family = Family::Generic;
+    bool connected = true;   // keyboard and default: always
+    bool ready = true;       // false: a Generic pad that has not been through the wizard yet; it uses the default profile
+};
+
+constexpr int kActions = 16;
+const char *family_name(Family f);
+const Action *actions(Kind kind);          // kActions entries, in the file's order
+
+void init(void (*log)(const std::string &line));
+void shutdown();                           // writes what is waiting, closes the pads
+bool event(const SDL_Event &e);            // every SDL event; true: used by a capture, do not pass it on
+void update();                             // once per frame: writes changes 300 ms after the last one
+bool available();                          // false: no user data folder, so nothing can be saved
+std::string folder();                      // where the files are, with a trailing separator
+
+std::vector<Device> devices();             // keyboard, pads by family (connected first), then the default profile
+bool find(const std::string &id, Device &out);
+std::string value(const std::string &id, int action);   // as stored: "south", "W", "none"
+std::string label(const std::string &id, int action);   // as read: "B (bottom)" on a Switch Pro, "Space"
+
+bool begin_capture(const std::string &id, int action);  // false: not a Guest action, or no such device
+void cancel();                                           // ends a capture, a conflict prompt or the wizard
+bool capturing();                                        // the UI must not take keys or pad input meanwhile
+int capture_action();                                    // -1: none
+const std::string &capture_id();
+const std::string &notice();                             // why the last input was refused, or a result; "" none
+
+struct Conflict { bool active = false; std::string text, other_label; };
+const Conflict &conflict();
+void resolve(int choice);                                // 0 swap, 1 replace (the other becomes unbound), 2 cancel
+
+bool begin_wizard(const std::string &id);                // a connected Generic pad: Confirm, Cancel, L, R, both sticks
+bool wizard_active();
+const std::string &wizard_text();
+
+void reset(const std::string &id);                       // one profile back to its preset
+void reset_all();
+
+void set_game_env();                                     // RECOMP_INPUT_MAP and SDL_GAMECONTROLLERCONFIG_FILE, for the process started next
+void clear_game_env();
+
+int selftest(std::string &report);                       // ChronoVan.exe --input-selftest <file>: number of failed checks
+}

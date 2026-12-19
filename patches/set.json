@@ -7,7 +7,8 @@
     "shadow_build",
     "bugmark_f11",
     "diag_effects",
-    "gxm_instancing"
+    "gxm_instancing",
+    "input_map"
   ],
   "rules": [
     {
@@ -30,6 +31,12 @@
     {
       "patch": "vm_chunk_commit",
       "onlyOn": "wine"
+    },
+    {
+      "patch": "input_map",
+      "requires": [
+        "shadow_build"
+      ]
     }
   ],
   "files": {
@@ -40,7 +47,8 @@
     "bugmark_f11": "bugmark_f11/bugmark_f11.patch",
     "diag_effects": "diag_effects/diag_effects.patch",
     "vm_chunk_commit": "vm_chunk_commit/win32_chunk_commit.patch",
-    "gxm_instancing": "gxm_instancing/gxm_instancing.diff"
+    "gxm_instancing": "gxm_instancing/gxm_instancing.diff",
+    "input_map": "input_map/input_map.patch"
   },
   "sets": {
     "f32m": [
@@ -54,13 +62,15 @@
     ],
     "shadow": [
       "shadow_build",
-      "gxm_instancing"
+      "gxm_instancing",
+      "input_map"
     ],
     "diag": [
       "shadow_build",
       "bugmark_f11",
       "diag_effects",
-      "gxm_instancing"
+      "gxm_instancing",
+      "input_map"
     ]
   }
 }
