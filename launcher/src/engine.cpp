@@ -7,6 +7,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstdlib>
+#include <cwchar>
+
 #ifdef _WIN32
 #  ifndef WIN32_LEAN_AND_MEAN
 #    define WIN32_LEAN_AND_MEAN
@@ -15,6 +18,7 @@
 #    define NOMINMAX
 #  endif
 #  include <windows.h>
+#  include <tlhelp32.h>
 #endif
 
 Job::~Job() { kill(); }
@@ -147,15 +151,139 @@ void Job::reader() {
 }
 
 void Job::close_handles() {
+    if (helper_) { CloseHandle(static_cast<HANDLE>(helper_)); helper_ = nullptr; }
     if (process_) { CloseHandle(static_cast<HANDLE>(process_)); process_ = nullptr; }
     if (pipe_) { CloseHandle(static_cast<HANDLE>(pipe_)); pipe_ = nullptr; }
     if (group_) { CloseHandle(static_cast<HANDLE>(group_)); group_ = nullptr; }
 }
 
+// Attaching the launcher itself to the child's console and sending the event there killed the launcher too: every
+// process on that console gets it (2026-12-19). The helper is a separate process, so only it and the build get it.
+bool Job::interrupt() {
+    if (!running_ || !process_ || helper_) return false;
+    wchar_t self[1024];
+    const DWORD n = GetModuleFileNameW(nullptr, self, (DWORD)(sizeof self / sizeof self[0]));
+    if (n == 0 || n >= sizeof self / sizeof self[0]) return false;
+    std::wstring cmd;
+    append_arg(cmd, self);
+    append_arg(cmd, L"--ctrl-c");
+    append_arg(cmd, std::to_wstring(GetProcessId(static_cast<HANDLE>(process_))));
+    STARTUPINFOW si = {};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi = {};
+    // DETACHED_PROCESS: no console of its own, so AttachConsole works; no handles inherited
+    if (!CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    helper_ = pi.hProcess;
+    helper_code_ = -1;
+    return true;
+}
+
+int Job::interrupt_result() {
+    if (helper_ && WaitForSingleObject(static_cast<HANDLE>(helper_), 0) == WAIT_OBJECT_0) {   // polled once a frame
+        DWORD code = 1;
+        GetExitCodeProcess(static_cast<HANDLE>(helper_), &code);
+        helper_code_ = (int)code;
+        CloseHandle(static_cast<HANDLE>(helper_));
+        helper_ = nullptr;
+    }
+    return helper_code_;
+}
+
+int engine_send_ctrl_c(const char *pid_text) {
+    const DWORD pid = (DWORD)strtoul(pid_text ? pid_text : "", nullptr, 10);
+    // only a running powershell.exe (the job's own child; its handle stays open in the launcher, so the id is not reused)
+    HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : nullptr;
+    if (!p) return 1;
+    wchar_t image[1024];
+    DWORD len = (DWORD)(sizeof image / sizeof image[0]);
+    DWORD code = 0;
+    const bool ok = QueryFullProcessImageNameW(p, 0, image, &len) && GetExitCodeProcess(p, &code) && code == STILL_ACTIVE;
+    CloseHandle(p);
+    const wchar_t *name = wcsrchr(image, L'\\');
+    if (!ok || !name || _wcsicmp(name + 1, L"powershell.exe") != 0) return 1;
+    if (!AttachConsole(pid)) return 1;
+    SetConsoleCtrlHandler(nullptr, TRUE);   // this helper ignores the event it sends (it starts nothing that could inherit the flag)
+    const BOOL sent = GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0);   // 0: every process on that console (powershell, python)
+    FreeConsole();
+    return sent ? 0 : 1;
+}
+
+// creation time of pid (FILETIME as a number); 0 when it cannot be read
+static ULONGLONG created_at(DWORD pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return 0;
+    FILETIME c, e, k, u;
+    const ULONGLONG t = GetProcessTimes(h, &c, &e, &k, &u) ? ((ULONGLONG)c.dwHighDateTime << 32) | c.dwLowDateTime : 0;
+    CloseHandle(h);
+    return t;
+}
+
+// ends pid and its descendants, children first. A child must be younger than its parent: a parent id in the snapshot
+// can belong to a process that died, its id then reused.
+static void kill_tree(DWORD pid, ULONGLONG born) {
+    std::vector<DWORD> kids;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W e;
+        e.dwSize = sizeof e;
+        for (BOOL ok = Process32FirstW(snap, &e); ok; ok = Process32NextW(snap, &e))
+            if (e.th32ParentProcessID == pid && e.th32ProcessID != pid) kids.push_back(e.th32ProcessID);
+        CloseHandle(snap);
+    }
+    for (DWORD k : kids) {
+        const ULONGLONG c = created_at(k);
+        if (c && c >= born) kill_tree(k, c);
+    }
+    if (HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, pid)) { TerminateProcess(h, 1); CloseHandle(h); }
+}
+
+bool engine_build_alive(unsigned long pid, long long started) {
+    HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid) : nullptr;
+    if (!p) return false;
+    wchar_t image[1024];
+    DWORD len = (DWORD)(sizeof image / sizeof image[0]), code = 0;
+    FILETIME c, e, k, u;
+    const bool ok = QueryFullProcessImageNameW(p, 0, image, &len) && GetExitCodeProcess(p, &code) && code == STILL_ACTIVE &&
+                    GetProcessTimes(p, &c, &e, &k, &u);
+    CloseHandle(p);
+    const wchar_t *name = ok ? wcsrchr(image, L'\\') : nullptr;
+    if (!name || _wcsicmp(name + 1, L"powershell.exe") != 0) return false;
+    const long long born = (long long)(((ULONGLONG)c.dwHighDateTime << 32) | c.dwLowDateTime);
+    return (born > started ? born - started : started - born) < 10000000;   // 1 s in 100 ns units
+}
+
+bool Job::attach(unsigned long pid) {
+    if (running_) return false;
+    kill();   // joins and frees a finished job
+    HANDLE p = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, (DWORD)pid);
+    if (!p) return false;
+    finished_ = false;
+    stop_ = false;
+    exit_code_ = -1;
+    process_ = p;
+    running_ = true;
+    thread_ = std::thread([this] {   // no pipe to read: wait for the end
+        HANDLE h = static_cast<HANDLE>(process_);
+        while (!stop_ && WaitForSingleObject(h, 100) == WAIT_TIMEOUT) {}
+        if (!stop_) {
+            DWORD code = (DWORD)-1;
+            GetExitCodeProcess(h, &code);
+            exit_code_ = (int)code;
+        }
+        finished_ = true;
+        running_ = false;
+    });
+    return true;
+}
+
 void Job::kill() {
     if (running_) {
         if (group_) TerminateJobObject(static_cast<HANDLE>(group_), 1);
-        else if (process_) TerminateProcess(static_cast<HANDLE>(process_), 1);
+        else if (process_ && !pipe_) {   // attached: not in a job object of ours
+            const DWORD pid = GetProcessId(static_cast<HANDLE>(process_));
+            kill_tree(pid, created_at(pid));
+        } else if (process_) TerminateProcess(static_cast<HANDLE>(process_), 1);
     }
     if (thread_.joinable()) thread_.join();   // the pipe breaks once the processes are gone
     close_handles();
@@ -227,6 +355,19 @@ void Job::reader() {
 void Job::close_handles() {
     if (proc_) { SDL_DestroyProcess(proc_); proc_ = nullptr; }   // frees the handle; does not end the process
 }
+
+bool Job::interrupt() {
+    helper_code_ = proc_ && running_ && SDL_KillProcess(proc_, false) ? 0 : 1;   // false: SIGTERM, the process may clean up
+    return helper_code_ == 0;
+}
+
+int Job::interrupt_result() { return helper_code_; }
+
+int engine_send_ctrl_c(const char *) { return 1; }
+
+bool engine_build_alive(unsigned long, long long) { return false; }   // shortcut: Windows only, Phase 2 has its own engine
+
+bool Job::attach(unsigned long) { return false; }
 
 void Job::kill() {
     if (proc_ && running_) SDL_KillProcess(proc_, true);

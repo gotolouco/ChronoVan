@@ -23,7 +23,26 @@
 | Capture one frame | F12 |
 
 ## Controller
-PlayStation / Xbox mapping on the *Controls* page of the F10 menu. Gyro on DualShock 4 / DualSense; R3 recentres it. L3 also opens the Binocucom.
+Keys and buttons are changed in the launcher: **Settings > Keyboard and controllers**. The F10 menu's *Controls* page shows them but does not change them. Gyro on DualShock 4 / DualSense; R3 recentres it. L3 also opens the Binocucom.
+
+## What each control does
+The first two columns are the game's own tables (PlayStation Vita and PlayStation 3). The others are the standard layout of this port, the one the launcher starts every profile with. SDL names the face buttons by position, so the bottom button is the jump button on every pad: A on Xbox, Cross on PlayStation, B on a Switch Pro.
+
+| In the game (Sly) | PS Vita | PS3 | Keyboard and mouse | PlayStation 4 / 5 | Xbox | Switch Pro |
+|---|---|---|---|---|---|---|
+| Move | Left stick or D-pad | Left stick or D-pad | W A S D or arrow keys | Left stick or D-pad | Left stick or D-pad | Left stick or D-pad |
+| Camera | Right stick | Right stick | Mouse | Right stick | Right stick | Right stick |
+| Jump (press again for the double jump) | Cross | Cross | Space | Cross | A | B |
+| Swing the cane | Square | Square | F | Square | X | Y |
+| Interact, pickpocket, ninja spire jump | Circle | Circle | C | Circle | B | A |
+| Special attack (hold) | Triangle | Triangle | E | Triangle | Y | X |
+| Run, paraglide (hold) | R | R1 | R, or a mouse button | R1 | RB | R |
+| Smoke bomb, costume menu | L | L1 / L2 | Q, or a mouse button | L1 | LB | L |
+| Binocucom | Touch screen icon | R3 | F3 | L3 | Left stick click | Left stick click |
+| Pause | Start | Start | Enter | Options | Menu | + |
+| Map and status | Select | Select | Tab | Share | View | - |
+
+The Vita's compass and waypoint are on its rear touchpad (L3 on the PS3). On the keyboard the front touch is Alt + click and the rear touch is the right mouse button, as in the table above. L2 and R2 on a pad move the touch cursor.
 
 ## Saves
 They live in `%LOCALAPPDATA%\ProjectNativ\Nativ\library\decrypted\PCSA00068\recomp\fs\savedata0`.

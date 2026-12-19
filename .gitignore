@@ -38,6 +38,10 @@ recordings/
 
 # Project Nativ checkout: its own git repo (GPL-2), with .venv and toolchain
 tools/nativ/
+tools/nativ.partial/
+# portable Git installed by tools/setup.ps1
+tools/git/
+tools/git.partial/
 
 # Job runner queue (tools/runner.ps1): runtime state, not source
 jobs/*.json

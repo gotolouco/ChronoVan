@@ -2,7 +2,7 @@
 . (Join-Path $PSScriptRoot 'lib\common.ps1')
 $Root = Assert-Project   # (no Assert-NativLock here: CI has no tools\nativ checkout)
 $bad = 0
-$files = @(Get-ChildItem (Join-Path $Root 'tools') -Filter 'phase2_*.ps1' -File) + @(Get-Item (Join-Path $Root 'tools\runner.ps1')) + @(Get-ChildItem (Join-Path $Root 'tools\lib') -Filter '*.ps1' -File) + @(Get-Item (Join-Path $Root 'tools\build.ps1')) + @(Get-Item (Join-Path $Root 'tools\collect-diagnostics.ps1')) + @(Get-Item (Join-Path $Root 'tools\bench.ps1'))
+$files = @(Get-ChildItem (Join-Path $Root 'tools') -Filter 'phase2_*.ps1' -File) + @(Get-Item (Join-Path $Root 'tools\runner.ps1')) + @(Get-ChildItem (Join-Path $Root 'tools\lib') -Filter '*.ps1' -File) + @(Get-Item (Join-Path $Root 'tools\build.ps1')) + @(Get-Item (Join-Path $Root 'tools\collect-diagnostics.ps1')) + @(Get-Item (Join-Path $Root 'tools\bench.ps1')) + @(Get-Item (Join-Path $Root 'tools\setup.ps1'))
 foreach ($f in $files) {
   $tokens = $null; $errs = $null
   [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errs)

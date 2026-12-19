@@ -1,0 +1,62 @@
+# Input map: keyboard and controller profiles
+
+The launcher keeps the player's keyboard and controller bindings in one folder, and the game reads them from there. This page is the contract between the two. The game side is the patch [`patches/input_map`](../patches/README.md); the launcher side is `launcher/src/input_profiles.cpp`.
+
+## How the game finds the folder
+
+The launcher sets the environment variable `RECOMP_INPUT_MAP=<folder>` before it starts the game. With the variable set, the files below are the only source of the bindings: `bind_*` and `padbind_*` in `settings.ini` are ignored, and the F10 menu's Controls page shows the bindings without letting the player change them. The variable is ignored when it is empty, and in a scripted run (`RECOMP_HEADLESS`), so the test gate and `RECOMP_INPUT_RECORD` / `RECOMP_INPUT` / `RECOMP_INPUT_STICKS` behave as before.
+
+The folder is `%LOCALAPPDATA%\ChronoVan\Launcher\input\`, next to `launcher.ini`. One helper in `launcher/src/project.cpp` builds the path; nothing else does.
+
+## Files
+
+Every file is `key = value` lines, one per line. `#` and `;` start a comment line. Text is ASCII. The first line of a file written by the launcher is a comment with the format version (`# ChronoVan input profile, version 1`).
+
+| File | Holds | Chosen when |
+|---|---|---|
+| `keyboard.ini` | `kbscan_<action> = <SDL scancode name>` | always |
+| `<guid>.ini` | `padbind_<action> = <SDL gamepad button name>`, and two lines the launcher keeps for itself (`name`, `family`), which the game ignores | `<guid>` is `SDL_GUIDToString` of the pad in use |
+| `default.ini` | the same keys as `<guid>.ini` | the pad in use has no file of its own |
+| `ps3_mapping.txt` | one SDL gamepad mapping line for a DualShock 3 | read by SDL through `SDL_GAMECONTROLLERCONFIG_FILE`, which the launcher sets next to `RECOMP_INPUT_MAP` |
+
+Actions on the keyboard: `move_up`, `move_down`, `move_left`, `move_right` (the left stick), `cross`, `circle`, `square`, `triangle`, `l`, `r`, `start`, `select`, `up`, `down`, `left`, `right` (the D-pad).
+
+Actions on a controller: `cross`, `circle`, `square`, `triangle`, `l`, `r`, `start`, `select`, `up`, `down`, `left`, `right`, `l2`, `r2`, `l3`, `r3`. The launcher lets the player change `cross`, `circle`, `square`, `triangle`, `l`, `r` and the four D-pad actions. It writes the other six at their defaults so a file is always complete. The sticks are not remappable.
+
+Values are SDL names, never numbers:
+
+- A key is an `SDL_Scancode` name such as `W`, `Space`, `Left Shift` or `Keypad 7`. Scancodes are physical positions, so a layout change (AZERTY, for example) does not move the binding. `none` means unbound. A name the game cannot read means the action's default key.
+- A pad input is an `SDL_GamepadButton` name from `runtime/ui/padbind.h` (`south`, `east`, `west`, `north`, `back`, `start`, `leftstick`, `rightstick`, `leftshoulder`, `rightshoulder`, `dpup`, `dpdown`, `dpleft`, `dpright`, `misc1`, `touchpad`), or `lefttrigger`, `righttrigger`, or `none`. A name the game cannot read means the action's default input.
+
+An action that is missing from a file takes its default. When two actions claim the same input, the first in the order above keeps it and the later one is unbound.
+
+## What the game does with them
+
+- Keyboard: `kbscan_<action>` is resolved with `SDL_GetScancodeFromName` and matched against the event's `scancode`.
+- Host keys: F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game's own menu and shortcuts. If `keyboard.ini` names one, that action is left unbound. The same keys are refused by the F10 page when no map is in use.
+- Pads: when a pad opens (`SDL_EVENT_GAMEPAD_ADDED`) the game loads `<guid>.ini`, or `default.ini`. When the pad in use is unplugged, another pad that is still connected takes over, with its own profile.
+- Anything unusable (an unreadable line, an unknown name, a host key, a duplicate) is written once to the game's log as `input map: <file>: <what>`, and that action takes its default.
+- The files are read again when the F10 menu closes and when a pad opens; they are not watched.
+
+## Defaults (no file, or a file without the key)
+
+SDL's gamepad buttons are positional: `south` is the bottom face button on every brand. That is why Xbox (A, B), PlayStation (Cross, Circle) and Switch Pro (B, A) need the same file: the bottom button is Cross and the right button is Circle on all of them. Only the label printed on the button differs, so the launcher shows each pad's own label and writes the same SDL names. A Generic pad (one SDL cannot name a family for) gets its own file only after the launcher's set-up steps (Confirm, Cancel, L, R and both sticks); until then it uses `default.ini`.
+
+| Action | Default | Action | Default |
+|---|---|---|---|
+| `cross` | `south` | `up` | `dpup` |
+| `circle` | `east` | `down` | `dpdown` |
+| `square` | `west` | `left` | `dpleft` |
+| `triangle` | `north` | `right` | `dpright` |
+| `l` | `leftshoulder` | `start` | `start` |
+| `r` | `rightshoulder` | `select` | `back` |
+| `l2` | `lefttrigger` | `l3` | `leftstick` |
+| `r2` | `righttrigger` | `r3` | `rightstick` |
+
+L and R are the bumpers, as the game's own tables have them (L1, R1 on the PS3; L, R on the Vita). The triggers are the touch cursor's pair (`l2`, `r2`). The launcher writes these defaults into every profile it creates. Without any file the game uses its own default, which puts L and R on the triggers instead (`runtime/ui/padbind.h`).
+
+Keyboard defaults: `W` `S` `A` `D` move, `Space` Cross, `C` Circle, `F` Square, `E` Triangle, `Q` L, `R` R, `Return` Start, `Tab` Select, arrow keys the D-pad.
+
+## Changing the format
+
+The format above is version 1. A change to a key name, a value or the folder needs a new version number in the first comment line and a note in `DECISIONS.md`, because both the launcher and the patched game read it.
