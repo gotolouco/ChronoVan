@@ -4,6 +4,8 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 
 ## [Unreleased]
 
+## [v0.3] - 26/12/19
+
 ### Added
 - Launcher: **Build** installs what the game needs by itself (`tools/setup.ps1`: MinGit, Project Nativ at the locked commit, its toolchain and Python), pinned by SHA-256 in `tools/nativ.lock` (D70).
 - Launcher: checks the PKG, RIF and PUP one by one and the 15 GB of free space; Cancel at every step; a log panel with Copy, Save as and colours.
