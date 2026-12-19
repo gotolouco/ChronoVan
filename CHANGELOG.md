@@ -2,6 +2,26 @@
 
 All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build hashes are printed by `tools\build.ps1`.
 
+## [Unreleased]
+
+### Added
+- Launcher: **Build** installs what the game needs by itself (`tools/setup.ps1`: MinGit, Project Nativ at the locked commit, its toolchain and Python), pinned by SHA-256 in `tools/nativ.lock` (D70).
+- Launcher: checks the PKG, RIF and PUP one by one and the 15 GB of free space; Cancel at every step; a log panel with Copy, Save as and colours.
+- Launcher: before downloading (about 300 MB, once) Build says what and asks.
+- Launcher: asks "Stop the build and quit?" when closed during a build; after a failure, a window with **Retry** and **Copy diagnostics** (D72).
+- `build.ps1`: one build at a time (`logs\build_running`) and a build that was cut short is put back by the next one (`logs\build_restore_pending`, D71). The launcher offers Attach or Kill and restart for a build left running.
+- `SECURITY.md`: what the launcher downloads and runs.
+- Launcher: **Settings > Keyboard and controllers**: profiles for PlayStation 4/5, PlayStation 3, Xbox, Switch Pro and generic pads, every button and key can be remapped (conflicts ask, host keys F1 F2 F3 F5 F7 F10 F12 Esc are refused), saved in `%LOCALAPPDATA%\ChronoVan\Launcher\input\` and read by the game through `RECOMP_INPUT_MAP` (patch `input_map`, D73, `docs/INPUT_MAP.md`).
+
+### Changed
+- Cancel sends Ctrl+C through a helper (`ChronoVan.exe --ctrl-c <pid>`); the launcher no longer attaches to the build's console, which used to close it.
+- "Check for updates" is now "Releases page".
+- The launcher's settings moved to `%LOCALAPPDATA%\ChronoVan\Launcher\launcher.ini` (they were in Roaming).
+
+### Fixed
+- Accents in the launcher's log (`operação`, `variável`): the scripts now write UTF-8 (`tools/lib/common.ps1`).
+- `tools/setup.ps1` failed at its last step after installing MinGit (a variable named `$p` replaced the project table); found by running setup without Git.
+
 ## [v0.2] - 26/12/17
 
 ### Fixed
