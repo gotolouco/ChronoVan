@@ -19,7 +19,7 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 - Cancel sends Ctrl+C through a helper (`ChronoVan.exe --ctrl-c <pid>`); the launcher no longer attaches to the build's console, which used to close it.
 - "Check for updates" is now "Releases page".
 - The launcher's settings moved to `%LOCALAPPDATA%\ChronoVan\Launcher\launcher.ini` (they were in Roaming).
-- The release zip holds only what a player runs: no `.github`, launcher sources, demo GIFs, decision log or development docs.
+- The release zip holds only what a player runs: no `.github`, launcher sources, `jogar.bat`, demo GIFs, decision log or development docs.
 
 ### Fixed
 - Accents in the launcher's log (`operação`, `variável`): the scripts now write UTF-8 (`tools/lib/common.ps1`).
