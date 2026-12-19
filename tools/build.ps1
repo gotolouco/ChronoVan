@@ -11,7 +11,9 @@
       set's patches applied in set.json order in a temp folder (git apply --check, then git apply, one by one)
    3. vitarecomp firmware, add, import; overrides\<TitleId>\pack.toml copied over the generated pack; analyze, recompile,
       build, with the patched files copied into tools\nativ\runtime for the duration (your working files are put back
-      afterwards, whatever happens)
+      afterwards, whatever happens). Before that copy, your files go to logs\build_saved\<stamp>\ and the marker
+      logs\build_restore_pending (JSON) names them; a build that was ended by force (no finally block) is put back
+      from there by the next build, before anything else (a marker of another Nativ commit is refused)
    4. *.exe, *.img and *.dll of the build checked and copied to out\<TitleId>_<Set>; an older folder of that name is kept
       as out\<TitleId>_<Set>.prev_<stamp>; the SHA-256 of game_host.exe is printed
  pack.toml fallback (only when overrides\<TitleId>\pack.toml is missing): the generated pack is rewritten as the older
@@ -30,6 +32,60 @@ $root = Assert-Project
 Assert-NativLock
 $title = $script:Cfg.TitleId
 $dryRun = [bool]$WhatIfPreference
+
+# ---- 0. one build at a time: logs\build_running (JSON) names the running build's process ----
+# Checked before the restore below, so that two builds never work on tools\nativ at once. A lock whose process is gone
+# (or is another process that got its id: the start time differs) is what a build ended by force leaves: ignored.
+$running = Join-Path $script:P.LogDir 'build_running'
+if (Test-Path -LiteralPath $running) {
+  $l = Get-Content -LiteralPath $running -Raw | ConvertFrom-Json
+  $proc = Get-Process -Id ([int]$l.pid) -ErrorAction SilentlyContinue   # (not $p: names are case-insensitive, $p is $script:P)
+  $alive = $proc -and [int]$l.pid -ne $PID -and [Math]::Abs($proc.StartTime.ToFileTimeUtc() - [long]$l.started) -lt 10000000
+  if ($alive -and -not $dryRun) { throw "another build is running (process $($l.pid), started $($l.stamp)): wait for it, or end it first" }
+  if ($alive) { Write-Warning "another build is running (process $($l.pid)): this dry run changes nothing" }
+  else { Write-Warning "a build that did not finish left $running (process $($l.pid) is gone): ignored" }
+}
+$lockOurs = $false
+if (-not $dryRun) {
+  $tsv = Join-Path $script:P.LogDir '20_stage_times.tsv'
+  $lockJson = @{ pid = $PID; stamp = (Get-Date -Format 'yyyyMMdd_HHmmss'); started = (Get-Process -Id $PID).StartTime.ToFileTimeUtc()
+             stages_offset = $(if (Test-Path -LiteralPath $tsv) { (Get-Item -LiteralPath $tsv).Length } else { 0 }) } | ConvertTo-Json
+  New-Item -ItemType Directory -Force $script:P.LogDir | Out-Null
+  [IO.File]::WriteAllText($running, $lockJson, (New-Object System.Text.UTF8Encoding($false)))
+  $lockOurs = $true
+}
+try {   # (to the end of the script: the lock goes whatever happens; the body below is not indented for it)
+
+# ---- 0. an interrupted build: put tools\nativ back first ----
+# The originals and the marker live in logs\, never in %TEMP%: a reboot or Storage Sense can empty that, and a forced
+# end (Task Manager, power loss, the launcher's last resort) is exactly when they are needed.
+$pending = Join-Path $script:P.LogDir 'build_restore_pending'
+$lockCommit = (ConvertFrom-StringData (Get-Content (Join-Path $root 'tools\nativ.lock') -Raw))['Commit']
+function Restore-Nativ {
+  if (-not (Test-Path -LiteralPath $pending)) { return }   # nothing to do: a second run is harmless
+  $m = Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json
+  if ($m.commit -ne $lockCommit) {
+    throw "$pending was written for Nativ $($m.commit), but tools\nativ.lock requires ${lockCommit}: put tools\nativ back by hand from $($m.saved), then delete $pending"
+  }
+  foreach ($f in @($m.present)) {
+    $sv = Join-Path $m.saved $f
+    if (-not (Test-Path -LiteralPath $sv)) { throw "saved copy missing: $sv ($pending kept)" }
+    $wt = Join-Path $script:P.NativPath $f
+    Copy-Item -LiteralPath $sv $wt -Force
+    (Get-Item -LiteralPath $wt).LastWriteTime = Get-Date
+  }
+  foreach ($f in @($m.absent)) {   # files the build added: they were not there before
+    $wt = Join-Path $script:P.NativPath $f
+    if (Test-Path -LiteralPath $wt) { Remove-Item -LiteralPath $wt -Force }
+  }
+  Remove-Item -LiteralPath $pending -Force
+  try { Remove-Item -LiteralPath $m.saved -Recurse -Force } catch { Write-Warning "could not delete $($m.saved): $_" }
+  Write-Host "your working files in $($script:P.NativPath) are back"
+}
+if (Test-Path -LiteralPath $pending) {
+  if ($dryRun) { Write-Warning "an interrupted build left ${pending}: the real build puts tools\nativ back first (WhatIf: not done)" }
+  else { Write-Host "an interrupted build left ${pending}: putting tools\nativ back first"; Restore-Nativ }
+}
 
 # native commands: exit code checked by hand (in 5.1 a native stderr line under 'Stop' would end the script)
 function Invoke-Native {
@@ -124,7 +180,7 @@ if ($dryRun) {
 # ---- 3. stages ----
 $env:TARGET = ''
 $env:ATIV_DUMP = $script:P.Library
-$saved = Join-Path $tmp 'saved'
+$saved = Join-Path $script:P.LogDir "build_saved\$stamp"
 New-Item -ItemType Directory -Force $saved | Out-Null
 Invoke-Stage -Name 'build_firmware' -StageArgs @('firmware', $Pup)
 Invoke-Stage -Name 'build_add' -StageArgs @('add', $Pkg, '--license', $Rif, '--no-build')
@@ -142,12 +198,24 @@ if (Test-Path -LiteralPath $override) {
     [IO.File]::WriteAllText($script:P.PackPath, $txt, $utf8)
   }
 }
+# a. your files first; b. the marker, flushed to disk; c. only then the patched files
+$present = @(); $absent = @()
+foreach ($f in $files) {
+  $wt = Join-Path $script:P.NativPath $f
+  if (Test-Path -LiteralPath $wt) {
+    $sv = Join-Path $saved $f
+    New-Item -ItemType Directory -Force (Split-Path -Parent $sv) | Out-Null
+    Copy-Item -LiteralPath $wt $sv -Force
+    $present += $f
+  } else { $absent += $f }
+}
+$json = @{ stamp = $stamp; commit = $lockCommit; saved = $saved; present = $present; absent = $absent } | ConvertTo-Json
+$bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes($json)
+$fs = [IO.File]::Open($pending, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush($true) } finally { $fs.Dispose() }
 try {
   foreach ($f in $files) {
     $wt = Join-Path $script:P.NativPath $f
-    $sv = Join-Path $saved $f
-    New-Item -ItemType Directory -Force (Split-Path -Parent $sv) | Out-Null
-    if (Test-Path -LiteralPath $wt) { Copy-Item -LiteralPath $wt $sv -Force }
     Copy-Item -LiteralPath (Join-Path $base $f) $wt -Force
     (Get-Item -LiteralPath $wt).LastWriteTime = Get-Date   # (a fresh mtime: the build recompiles what changed)
   }
@@ -155,15 +223,7 @@ try {
   Invoke-Stage -Name 'build_recompile' -StageArgs @('recompile', $title)
   Invoke-Stage -Name 'build_build' -StageArgs @('build', $title)
 } finally {
-  foreach ($f in $files) {
-    $sv = Join-Path $saved $f
-    if (Test-Path -LiteralPath $sv) {
-      $wt = Join-Path $script:P.NativPath $f
-      Copy-Item -LiteralPath $sv $wt -Force
-      (Get-Item -LiteralPath $wt).LastWriteTime = Get-Date
-    }
-  }
-  Write-Host "your working files in $($script:P.NativPath) are back"
+  Restore-Nativ   # from the marker just written: the same path as after a forced end
 }
 
 # ---- 4. publish ----
@@ -183,3 +243,7 @@ $built | ForEach-Object { Copy-Item -LiteralPath $_.FullName $dest -Force }
 $hash = (Get-FileHash (Join-Path $dest 'game_host.exe') -Algorithm SHA256).Hash
 Write-Host "build in $dest ($($built.Count) files)"
 Write-Host "SHA-256 $hash"
+
+} finally {
+  if ($lockOurs -and (Test-Path -LiteralPath $running)) { Remove-Item -LiteralPath $running -Force }
+}
