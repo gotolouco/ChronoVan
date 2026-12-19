@@ -1,5 +1,7 @@
 // main.cpp - ChronoVan launcher: an SDL3 window with Dear ImGui on SDL_GPU (Vulkan / D3D12 / Metal, whatever SDL picks).
 // Same stack as Project Nativ's runtime overlay, so it can follow the runtime to Linux, the Steam Deck and macOS.
+#include "engine.h"
+#include "input_profiles.h"
 #include "ui.h"
 
 #include <SDL3/SDL.h>
@@ -8,27 +10,48 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
 
-int main(int, char **) {
+#include <string>
+
+int main(int argc, char **argv) {
+    // the throwaway Ctrl+C helper of Job::interrupt (engine.cpp): no window, no SDL
+    if (argc == 3 && SDL_strcmp(argv[1], "--ctrl-c") == 0) return engine_send_ctrl_c(argv[2]);
+    // the profile checks of input_profiles.cpp, run by hand or by tools: no window, no SDL_Init
+    if (argc == 3 && SDL_strcmp(argv[1], "--input-selftest") == 0) {
+        std::string report;
+        const int bad = input::selftest(report);
+        SDL_SaveFile(argv[2], report.data(), report.size());
+        return bad;
+    }
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ChronoVan", SDL_GetError(), nullptr);
         return 1;
     }
-    SDL_Window *window = SDL_CreateWindow("ChronoVan Launcher", 960, 640, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    SDL_Window *window = SDL_CreateWindow("ChronoVan Launcher", 960, 640, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_BORDERLESS);
     SDL_GPUDevice *gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_METALLIB, false, nullptr);
     if (!window || !gpu || !SDL_ClaimWindowForGPUDevice(gpu, window)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ChronoVan", SDL_GetError(), window);
+        const std::string why = std::string(window && !gpu ? "No usable graphics device (Vulkan or Direct3D 12) was found.\n"
+                                                             "Update your graphics driver, then start ChronoVan again.\n\n"
+                                                           : "") + SDL_GetError();
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ChronoVan", why.c_str(), window);
         SDL_Quit();
         return 1;
     }
     SDL_SetGPUSwapchainParameters(gpu, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
     SDL_SetWindowMinimumSize(window, 720, 480);
+    SDL_SetWindowAspectRatio(window, 1.5f, 1.5f);   // the design grid is 960 x 640
+    // no system title bar: the design draws its own frame; drag, resize and the window buttons come from ui.cpp
+    SDL_SetWindowHitTest(window, [](SDL_Window *w, const SDL_Point *pt, void *) -> SDL_HitTestResult {
+        int ww = 0, wh = 0;
+        SDL_GetWindowSize(w, &ww, &wh);
+        return (SDL_HitTestResult)app_hit_test(pt->x, pt->y, ww, wh);
+    }, nullptr);
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO &io = ImGui::GetIO();
     io.IniFilename = nullptr;   // nothing written next to the launcher
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    app_init(window);           // also sets the style
+    app_init(window, gpu);      // also sets the style and loads fonts and images
     const float scale = SDL_GetWindowDisplayScale(window);
     if (scale > 1.0f) ImGui::GetStyle().ScaleAllSizes(scale);
     ImGui::GetStyle().FontScaleDpi = scale > 0.0f ? scale : 1.0f;
@@ -44,12 +67,17 @@ int main(int, char **) {
     while (!quit) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
-            ImGui_ImplSDL3_ProcessEvent(&ev);
-            if (ev.type == SDL_EVENT_QUIT) quit = true;
-            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && ev.window.windowID == SDL_GetWindowID(window)) quit = true;
+            if (!input::event(ev)) ImGui_ImplSDL3_ProcessEvent(&ev);   // a key or button the Controls page is waiting for is not for ImGui
+            if (ev.type == SDL_EVENT_QUIT && app_quit_requested()) quit = true;
+            if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && ev.window.windowID == SDL_GetWindowID(window) &&
+                app_quit_requested())
+                quit = true;
         }
         if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); continue; }
 
+        // while a key or button is awaited the pad must not also drive the menus (the press would click the row again)
+        if (input::capturing()) io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+        else io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
         ImGui_ImplSDLGPU3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
@@ -65,7 +93,7 @@ int main(int, char **) {
             ImGui_ImplSDLGPU3_PrepareDrawData(dd, cmd);
             SDL_GPUColorTargetInfo target = {};
             target.texture = swap;
-            target.clear_color = SDL_FColor{0.07f, 0.08f, 0.10f, 1.0f};
+            target.clear_color = SDL_FColor{13 / 255.0f, 10 / 255.0f, 18 / 255.0f, 1.0f};   // the design's window colour
             target.load_op = SDL_GPU_LOADOP_CLEAR;
             target.store_op = SDL_GPU_STOREOP_STORE;
             SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
