@@ -9,18 +9,23 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gotolouco/ChronoVan/releases/tag/v0.3"><img src="https://img.shields.io/badge/Release-v0.3-blue" alt="Release v0.3" /></a>
+  <a href="https://github.com/gotolouco/ChronoVan/releases/latest"><img src="https://img.shields.io/github/v/release/gotolouco/ChronoVan?label=Release" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/Status-Playable-brightgreen" alt="Status: Playable" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6" alt="Platform: Windows x64" />
+  <img src="https://img.shields.io/badge/License-GPL--2.0--or--later-blue" alt="License: GPL-2.0-or-later" />
 </p>
 
 <p align="center">
   <a href="#download">Download</a> ·
   <a href="#how-to-play">How to play</a> ·
   <a href="#controls">Controls</a> ·
-  <a href="#known-issues">Known issues</a> ·
   <a href="#gameplay">Gameplay</a> ·
+  <a href="#known-issues">Known issues</a> ·
   <a href="#legal">Legal</a>
+</p>
+
+<p align="center">
+  <img src="assets/media/launcher.png" alt="The ChronoVan Launcher" width="720" />
 </p>
 
 ---
@@ -33,10 +38,35 @@ play: nothing is emulated while you play. It runs at 30 FPS, with sound, saves a
 
 > **No game files are distributed here.** You bring your own legally obtained copy; it is converted on your own PC.
 
+## Gameplay
+
+<p align="center">
+  <img src="assets/media/gameplay-1.gif" alt="Running and jumping across rooftops as a security helicopter approaches" width="400" />
+  <img src="assets/media/gameplay-2.gif" alt="Walking a tightrope, climbing a pole and sliding down a cable" width="400" />
+</p>
+<p align="center">
+  <img src="assets/media/gameplay-3.gif" alt="Climbing a wall and crossing the rooftops toward the museum" width="400" />
+  <img src="assets/media/gameplay-4.gif" alt="Sneaking up on a guard and pickpocketing him with the cane" width="400" />
+</p>
+
+### Exploring
+
+<p align="center">
+  <img src="assets/media/explore-1.gif" alt="Sliding down a cable across the rooftops and climbing a pole" width="400" />
+  <img src="assets/media/explore-2.gif" alt="Leaping around an ivy-covered tower at night" width="400" />
+</p>
+
+### Story
+
+<p align="center">
+  <img src="assets/media/cutscene-1.gif" alt="Sly Cooper's introduction" width="400" />
+  <img src="assets/media/cutscene-2.gif" alt="Sly talking with Bentley on a rooftop" width="400" />
+</p>
+
 ## Download
 
-Latest release: **[v0.3](https://github.com/gotolouco/ChronoVan/releases/tag/v0.3)**: download `ChronoVan-v0.3-windows.zip`.
-What changed: [CHANGELOG.md](CHANGELOG.md).
+**[Download the latest release](https://github.com/gotolouco/ChronoVan/releases/latest)**: the zip
+`ChronoVan-<version>-windows.zip`. What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## How to play
 
@@ -64,7 +94,8 @@ It also opens your saves folder, makes a diagnostics ZIP for bug reports and set
 
 ### Without the Launcher
 
-Set up once by following [docs/BUILDING.md](docs/BUILDING.md), then run `powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -NoRecord -ShotEvery 0`.
+Set up once by following [docs/BUILDING.md](docs/BUILDING.md), then run
+`powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -NoRecord -ShotEvery 0`.
 Your saves and how to back them up: [docs/player-guide.md](docs/player-guide.md).
 
 ## Controls
@@ -75,7 +106,7 @@ in the launcher). Change any key or button in the launcher, under **Settings > K
 Every pad has the same layout: the bottom face button jumps (A on Xbox, B on a Switch Pro). The full table, with the
 Vita and PS3 originals, is in [docs/player-guide.md](docs/player-guide.md).
 
-| Vita input | Keyboard / mouse | Controller (PlayStation / Xbox) |
+| Vita input | Keyboard / mouse | Controller |
 |---|---|---|
 | D-pad | Arrow keys | D-pad |
 | Left / right stick | W A S D / mouse | Sticks |
@@ -103,17 +134,6 @@ F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game; the launcher does not l
 More: [docs/LIMITATIONS.md](docs/LIMITATIONS.md) · [docs/FAQ.md](docs/FAQ.md). Found a bug? Open an issue with the
 *Bug report* template.
 
-## Gameplay
-
-<p align="center">
-  <img src="assets/media/run-and-jump.gif" alt="Running and double jumps" width="400" />
-  <img src="assets/media/tightrope.gif" alt="Tightrope walk" width="400" />
-</p>
-<p align="center">
-  <img src="assets/media/museum-approach.gif" alt="Rooftop approach to the museum" width="400" />
-  <img src="assets/media/rooftops.gif" alt="Rooftop traversal" width="400" />
-</p>
-
 ---
 
 **Developers:** building from source and the command-line flow are in [docs/BUILDING.md](docs/BUILDING.md). Patches,
@@ -135,4 +155,4 @@ probes and the PowerShell tooling live on the
   hardware or account.
 - ChronoVan is distributed under GPL-2.0-or-later ([NOTICE.md](NOTICE.md), [LICENSE](LICENSE)).
 - `assets/` holds original project artwork. `assets/media/` holds a few short, low-resolution gameplay captures of the
-  port running on the maintainer's own copy, for illustration only.
+  port running on the maintainer's own copy, and a capture of the launcher, for illustration only.
