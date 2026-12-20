@@ -57,7 +57,7 @@ save) are not in it: use the scripts in `tools\` on the `developer` branch.
 | Button | Runs | Notes |
 |---|---|---|
 | Build / Rebuild | `tools\build.ps1 -Pkg … -Rif … -Pup … -Set <set> -WhatIf`, then the same without `-WhatIf` (`<set>` comes from the play build in `builds.json`: `PCSA00068_shadow` gives `shadow`; other sets are built from the command line) | Enabled only when the three inputs are valid: the PKG starts with `7F 50 4B 47`, the RIF is 512 bytes, the PUP can be read (each field shows the file name and size, or the reason in red). Checks 15 GB of free space first. When `tools\nativ`, its toolchain, the venv or Git are missing, asks first (a window names what is missing and the download, about 300 MB once), then runs `tools\setup.ps1` (pinned downloads; see `docs/BUILDING.md` section 3). Nothing is downloaded if the player says Not now. Progress comes from the lines `build.ps1` appends to `logs\20_stage_times.tsv`, weighted by measured stage times |
-| Play | `tools\phase2_play_manual.ps1 -NoRecord -ShotEvery 0` (the play build) | The `jogar.bat` route: copies the play build into Nativ's library, backs up saves, copies the game log to `logs\` |
+| Play | `tools\phase2_play_manual.ps1 -NoRecord -ShotEvery 0` (the play build) | Copies the play build into Nativ's library, backs up saves, copies the game log to `logs\` |
 | Open saves | opens `<library>\decrypted\PCSA00068\recomp\fs\savedata0` | Session backups stay in `out\saves` |
 | Diagnostics | `tools\collect-diagnostics.ps1` | Opens `out\` when the ZIP is written |
 | Settings | nothing; opens a panel | Player options: animations, minimise while playing, open save backups, how to play, setup guide, releases page, **Keyboard and controllers** (profiles, remapping; `input\` next to `launcher.ini`, see `docs/INPUT_MAP.md`); kept in `launcher.ini` (`%LOCALAPPDATA%\ChronoVan\Launcher\` on Windows: the values belong to this machine, so not Roaming). Graphics and language stay in the game's F10 menu |
@@ -103,7 +103,7 @@ powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -Package -Version v0
 
 Writes `out\ChronoVan-v0.3-windows.zip`: the committed tree of `HEAD` as `git archive` gives it (the `export-ignore`
 paths of `.gitattributes` left out) with `ChronoVan.exe` and `SDL3.dll` at its root. Files only a developer needs
-(`.github`, `launcher\`, `jogar.bat`, `DECISIONS.md`, `SECURITY.md`, the demo GIFs, all of `docs\` but the setup and player guides, probes) are dropped by the `$drop` list of
+(`.github`, `launcher\`, `DECISIONS.md`, `SECURITY.md`, the demo GIFs, all of `docs\` but the setup and player guides, probes) are dropped by the `$drop` list of
 `build.ps1`, which then checks that what the launcher opens at run time is still there; they stay in Git and in
 GitHub's source archive. A player extracts it, sets up
 Project Nativ once in `tools\nativ` (the launcher names what is missing) and starts `ChronoVan.exe`. Run it from `main`

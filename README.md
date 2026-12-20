@@ -60,7 +60,7 @@ It also opens your saves folder and makes a diagnostics ZIP for bug reports.
 
 ### Until then
 
-Set up once by following [docs/BUILDING.md](docs/BUILDING.md), then double-click `jogar.bat`.
+Set up once by following [docs/BUILDING.md](docs/BUILDING.md), then run `powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -NoRecord -ShotEvery 0`.
 Your saves and how to back them up: [docs/player-guide.md](docs/player-guide.md).
 
 ## Controls

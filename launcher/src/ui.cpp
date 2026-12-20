@@ -1,7 +1,7 @@
 // ui.cpp - see ui.h. Phase 1 actions run the tools\ scripts through engine_command():
 //   Build / Rebuild    tools\setup.ps1 when Nativ, its toolchain, the venv or Git are missing, then tools\build.ps1 -WhatIf,
 //                      then tools\build.ps1 for real (the set of builds.json's play build)
-//   Play               tools\phase2_play_manual.ps1 (the jogar.bat route): no recording, no screenshots
+//   Play               tools\phase2_play_manual.ps1: no recording, no screenshots
 //   Saves              the game's savedata0 folder in the system file manager
 //   Diagnostics        tools\collect-diagnostics.ps1, then its folder
 // Look: the Figma frame "ChronoVan Launcher" (960 x 640) exported to assets\launcher\ui at 2x: base.png is the screen
@@ -215,7 +215,7 @@ std::vector<std::string> build_args(bool what_if) {
 }
 
 std::vector<std::string> play_args() {
-    return {"-NoRecord", "-ShotEvery", "0"};   // the jogar.bat route: no recording, no screenshots
+    return {"-NoRecord", "-ShotEvery", "0"};   // no recording, no screenshots
 }
 
 std::string human_size(Sint64 n) {
