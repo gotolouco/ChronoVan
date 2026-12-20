@@ -40,6 +40,12 @@ in the repository.
 |---|---|---|
 | [SDL](https://libsdl.org) (SDL 3) | 3.4.16 | zlib |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 1.92.9b | MIT |
+| [stb_image](https://github.com/nothings/stb) | 2.28 | MIT or public domain |
+| [Truculenta](https://github.com/Omnibus-Type/Truculenta) (Bold, SemiBold instances of the variable font) | Google Fonts | SIL OFL 1.1 (`assets/fonts/OFL-Truculenta.txt`) |
+
+The launcher artwork in `assets/launcher/ui/` is exported from this project's own design (Figma file "ChronoVan design");
+its title, PLAY label and icons are rendered from [Fruktur](https://github.com/SorkinType/Fruktur) (SIL OFL 1.1) and
+[Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0). Those two fonts are not shipped.
 
 No code from Project Nativ's launcher is adapted; the row to add if that changes is in `launcher/README.md`.
 

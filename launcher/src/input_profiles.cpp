@@ -1,0 +1,713 @@
+// input_profiles.cpp - see input_profiles.h and docs/INPUT_MAP.md.
+// One Profile per file in the input folder: keyboard.ini, default.ini and <guid>.ini. Files are written 300 ms after the last change,
+// by writing <file>.tmp and renaming it over <file>, so the game never reads half a file. A file that cannot be read is moved to
+// <file>.bad, the preset takes its place and one line says so in the log.
+#include "input_profiles.h"
+
+#include "project.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <map>
+
+namespace input {
+namespace {
+
+// ---------------------------------------------------------------------------------------------------------------------
+// the guest surface: what the game sees, in the order the file keeps it (the game's own table is padbind.h / kb_binds in window.c).
+// Labels follow the game's own control tables (Sly: Jump = Cross, Interact = Circle, Swing = Square, Special attack = Triangle (hold),
+// Run / paraglide = R (hold), Smoke bomb and costume = L; Start pauses, Select shows the map).
+const Action kPadActions[kActions] = {
+    {"cross", "Cross: jump, confirm", Role::Guest},        {"circle", "Circle: interact, cancel", Role::Guest},
+    {"square", "Square: swing the cane", Role::Guest},     {"triangle", "Triangle: special attack (hold)", Role::Guest},
+    {"l", "L: smoke bomb, costume", Role::Guest},          {"r", "R: run, paraglide (hold)", Role::Guest},
+    {"start", "Start: pause (fixed)", Role::Host},         {"select", "Select: map and status (fixed)", Role::Host},
+    {"up", "D-pad up", Role::Guest},                       {"down", "D-pad down", Role::Guest},
+    {"left", "D-pad left", Role::Guest},                   {"right", "D-pad right", Role::Guest},
+    {"l2", "Front touch cursor (follows L)", Role::Touch}, {"r2", "Rear touch cursor (follows R)", Role::Touch},
+    {"l3", "Binocucom tap (fixed)", Role::Host},           {"r3", "Recentre the gyro (fixed)", Role::Host}};
+const Action kKeyActions[kActions] = {
+    {"move_up", "Move forward (left stick)", Role::Guest}, {"move_down", "Move back", Role::Guest},
+    {"move_left", "Move left", Role::Guest},               {"move_right", "Move right", Role::Guest},
+    {"cross", "Cross: jump, confirm", Role::Guest},        {"circle", "Circle: interact, cancel", Role::Guest},
+    {"square", "Square: swing the cane", Role::Guest},     {"triangle", "Triangle: special attack (hold)", Role::Guest},
+    {"l", "L: smoke bomb, costume", Role::Guest},          {"r", "R: run, paraglide (hold)", Role::Guest},
+    {"start", "Start: pause (fixed)", Role::Host},         {"select", "Select: map and status (fixed)", Role::Host},
+    {"up", "D-pad up", Role::Guest},                       {"down", "D-pad down", Role::Guest},
+    {"left", "D-pad left", Role::Guest},                   {"right", "D-pad right", Role::Guest}};
+
+// SDL's gamepad buttons are positional (south is the bottom face button on every brand), so every family shares one layout: the
+// bottom button is Cross, the right one Circle. Only the printed label differs (A, B on Xbox; B, A on a Switch Pro). L and R are
+// the bumpers, as on the PS3 (L1, R1) and the Vita (L, R); the triggers are the touch cursor's pair.
+const char *const kPadPreset[kActions] = {"south", "east", "west", "north", "leftshoulder", "rightshoulder", "start", "back",
+                                          "dpup", "dpdown", "dpleft", "dpright", "lefttrigger", "righttrigger", "leftstick", "rightstick"};
+const char *const kKeyPreset[kActions] = {"W", "S", "A", "D", "Space", "C", "F", "E", "Q", "R", "Return", "Tab", "Up", "Down", "Left", "Right"};
+
+struct ButtonName { SDL_GamepadButton button; const char *name; };
+const ButtonName kButtons[] = {
+    {SDL_GAMEPAD_BUTTON_SOUTH, "south"},          {SDL_GAMEPAD_BUTTON_EAST, "east"},           {SDL_GAMEPAD_BUTTON_WEST, "west"},
+    {SDL_GAMEPAD_BUTTON_NORTH, "north"},          {SDL_GAMEPAD_BUTTON_BACK, "back"},           {SDL_GAMEPAD_BUTTON_START, "start"},
+    {SDL_GAMEPAD_BUTTON_LEFT_STICK, "leftstick"}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK, "rightstick"},
+    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, "leftshoulder"}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, "rightshoulder"},
+    {SDL_GAMEPAD_BUTTON_DPAD_UP, "dpup"},         {SDL_GAMEPAD_BUTTON_DPAD_DOWN, "dpdown"},    {SDL_GAMEPAD_BUTTON_DPAD_LEFT, "dpleft"},
+    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, "dpright"},   {SDL_GAMEPAD_BUTTON_MISC1, "misc1"},         {SDL_GAMEPAD_BUTTON_TOUCHPAD, "touchpad"}};
+
+// the host's own keys (window.c im_host_key): no action may take them. Esc closes the game's menu and cancels a capture here.
+struct Reserved { SDL_Scancode sc; const char *why; };
+const Reserved kReserved[] = {
+    {SDL_SCANCODE_F1, "F1 shows the game's on-screen stats."},     {SDL_SCANCODE_F2, "F2 changes the game's resolution."},
+    {SDL_SCANCODE_F3, "F3 is the game's quick tap on the Binocucom."}, {SDL_SCANCODE_F5, "F5 marks the log for a bug report."},
+    {SDL_SCANCODE_F7, "F7 turns the rear camera's lamp on and off."}, {SDL_SCANCODE_F10, "F10 opens the game's menu."},
+    {SDL_SCANCODE_F12, "F12 saves a picture of the frame."}};
+
+// DualShock 3 on Windows: SDL's own database line for the DirectInput PS3 pad, written out so the game gets it too
+// (SDL_GAMECONTROLLERCONFIG_FILE). Taken from the SDL3.dll that Project Nativ ships.
+const char *const kPs3Mapping =
+    "030000004c0500006802000000000000,PS3 Controller,a:b2,b:b1,back:b9,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b12,"
+    "leftshoulder:b6,leftstick:b10,lefttrigger:a3~,leftx:a0,lefty:a1,rightshoulder:b7,rightstick:b11,righttrigger:a4~,rightx:a2,"
+    "righty:a5,start:b8,x:b3,y:b0,";
+
+const char *const kFamilyKey[] = {"xbox", "ps4", "ps3", "switch", "generic"};
+const Sint16 kStickThreshold = 20000;
+
+struct Profile {
+    Kind kind = Kind::Pad;
+    std::string id, name;
+    Family family = Family::Generic;
+    std::string v[kActions];
+    bool exists = false;     // a file is on disk
+    bool dirty = false;
+    bool failed = false;     // the last write failed (said once)
+    Uint64 dirty_at = 0;
+};
+
+struct Pad { SDL_JoystickID id; SDL_Gamepad *gp; std::string guid; };
+
+struct Capture { bool active = false; std::string id; int action = -1; };
+struct Wizard { bool active = false; std::string id; int step = 0; Profile backup; bool had_file = false; std::string text; };
+struct Pending { std::string id; int action = -1, other = -1; std::string val; };
+
+void (*g_log)(const std::string &) = nullptr;
+std::string g_dir;
+std::map<std::string, Profile> g_profiles;
+std::vector<Pad> g_pads;
+Capture g_cap;
+Wizard g_wiz;
+Conflict g_conflict;
+Pending g_pending;
+std::string g_notice;
+std::string g_prev_map, g_prev_cfg;
+bool g_prev_saved = false;
+
+void say(const std::string &line) { if (g_log) g_log(line); }
+
+const Action *acts(Kind k) { return k == Kind::Keyboard ? kKeyActions : kPadActions; }
+const char *const *preset_of(Kind k) { return k == Kind::Keyboard ? kKeyPreset : kPadPreset; }
+std::string file_of(const std::string &id) { return (id == "keyboard" ? "keyboard" : id) + ".ini"; }
+std::string key_prefix(Kind k) { return k == Kind::Keyboard ? "kbscan_" : "padbind_"; }
+
+Family family_of(SDL_GamepadType t) {
+    switch (t) {
+    case SDL_GAMEPAD_TYPE_XBOX360: case SDL_GAMEPAD_TYPE_XBOXONE: return Family::Xbox;
+    case SDL_GAMEPAD_TYPE_PS3: return Family::PlayStation3;
+    case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5: return Family::PlayStation4;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: return Family::SwitchPro;
+    default: return Family::Generic;
+    }
+}
+SDL_GamepadType type_of(Family f) {
+    switch (f) {
+    case Family::Xbox: return SDL_GAMEPAD_TYPE_XBOXONE;
+    case Family::PlayStation3: return SDL_GAMEPAD_TYPE_PS3;
+    case Family::PlayStation4: return SDL_GAMEPAD_TYPE_PS4;
+    case Family::SwitchPro: return SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO;
+    default: return SDL_GAMEPAD_TYPE_STANDARD;
+    }
+}
+
+bool valid_pad_value(const std::string &s) {
+    if (s == "none" || s == "lefttrigger" || s == "righttrigger") return true;
+    for (const ButtonName &b : kButtons) if (s == b.name) return true;
+    return false;
+}
+const Reserved *reserved_key(SDL_Scancode sc) {
+    for (const Reserved &r : kReserved) if (r.sc == sc) return &r;
+    return nullptr;
+}
+// a key name the game can read back: the name of a scancode, not a host key
+bool valid_key_value(const std::string &s) {
+    if (s == "none") return true;
+    const SDL_Scancode sc = SDL_GetScancodeFromName(s.c_str());
+    return sc != SDL_SCANCODE_UNKNOWN && !reserved_key(sc) && sc != SDL_SCANCODE_ESCAPE;
+}
+
+std::string trim(const std::string &s) {
+    const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+void to_preset(Profile &p) { for (int i = 0; i < kActions; ++i) p.v[i] = preset_of(p.kind)[i]; }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// the file format (docs/INPUT_MAP.md)
+
+std::string serialize(const Profile &p) {
+    std::string t = "# ChronoVan input profile, version 1\n"
+                    "# Written by the ChronoVan launcher; the game reads it through RECOMP_INPUT_MAP (docs/INPUT_MAP.md).\n";
+    if (p.kind == Kind::Pad) t += "name = " + p.name + "\nfamily = " + kFamilyKey[(int)p.family] + "\n";
+    for (int i = 0; i < kActions; ++i) t += key_prefix(p.kind) + acts(p.kind)[i].id + " = " + p.v[i] + "\n";
+    return t;
+}
+
+// false: damaged, why says where. Actions the file does not name keep the preset. Unknown keys are ignored.
+bool parse(const std::string &text, Profile &p, std::string &why) {
+    to_preset(p);
+    int line_no = 0;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = trim(text.substr(pos, end - pos));
+        pos = end + 1;
+        ++line_no;
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) { why = "line " + std::to_string(line_no) + " is not key = value"; return false; }
+        const std::string key = trim(line.substr(0, eq)), val = trim(line.substr(eq + 1));
+        if (key == "name") { if (p.kind == Kind::Pad) p.name = val; continue; }
+        if (key == "family") {
+            for (int f = 0; f < 5; ++f) if (val == kFamilyKey[f]) p.family = (Family)f;
+            continue;
+        }
+        const std::string pre = key_prefix(p.kind);
+        if (key.compare(0, pre.size(), pre) != 0) continue;
+        for (int i = 0; i < kActions; ++i) {
+            if (key.substr(pre.size()) != acts(p.kind)[i].id) continue;
+            if (!(p.kind == Kind::Keyboard ? valid_key_value(val) : valid_pad_value(val))) {
+                why = "line " + std::to_string(line_no) + ": " + key + " = " + val + " is not a usable " + (p.kind == Kind::Keyboard ? "key" : "button");
+                return false;
+            }
+            p.v[i] = val;
+        }
+    }
+    // an input given to two actions is damage too: the game would unbind one of them
+    for (int a = 0; a < kActions; ++a)
+        for (int b = 0; b < a; ++b)
+            if (p.v[a] != "none" && p.v[a] == p.v[b]) { why = std::string(acts(p.kind)[a].id) + " and " + acts(p.kind)[b].id + " share " + p.v[a]; return false; }
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// files
+
+bool save_now(Profile &p) {
+    if (g_dir.empty()) return false;
+    const std::string path = g_dir + file_of(p.id), tmp = path + ".tmp", text = serialize(p);
+    if (!SDL_SaveFile(tmp.c_str(), text.data(), text.size()) || !SDL_RenamePath(tmp.c_str(), path.c_str())) {
+        if (!p.failed) say("input: could not write " + path + ": " + SDL_GetError());
+        p.failed = true;
+        p.dirty_at = SDL_GetTicks() + 2000;   // try again in a while, without repeating the log line
+        return false;
+    }
+    p.failed = false;
+    p.dirty = false;
+    p.exists = true;
+    return true;
+}
+
+void touch(Profile &p) {
+    // a Generic pad has no file until the wizard has been through it (until then it uses the default profile), and the wizard
+    // writes nothing before its last step
+    if (g_wiz.active || (p.kind == Kind::Pad && p.family == Family::Generic && !p.exists)) return;
+    p.dirty = true;
+    p.dirty_at = SDL_GetTicks();
+}
+
+// load the file of a profile, or make it from the preset. Damaged: kept as <file>.bad, said once.
+void load_or_create(Profile &p) {
+    to_preset(p);
+    p.exists = false;
+    if (g_dir.empty()) return;
+    const std::string path = g_dir + file_of(p.id);
+    size_t n = 0;
+    void *data = SDL_LoadFile(path.c_str(), &n);
+    if (!data) {
+        if (p.kind != Kind::Pad || p.family != Family::Generic) { p.dirty = true; p.dirty_at = 0; }   // a new file, written at the next update
+        return;
+    }
+    const std::string text(static_cast<const char *>(data), n);
+    SDL_free(data);
+    std::string why;
+    const std::string name = p.name;
+    if (parse(text, p, why)) { p.exists = true; if (p.name.empty()) p.name = name; return; }
+    to_preset(p);
+    p.name = name;
+    SDL_RenamePath(path.c_str(), (path + ".bad").c_str());
+    say("input: " + file_of(p.id) + " is damaged (" + why + "): the standard layout is used, the old file is kept as " + file_of(p.id) + ".bad");
+    p.dirty = true;
+    p.dirty_at = 0;
+}
+
+Profile &profile(const std::string &id, Kind kind) {
+    auto it = g_profiles.find(id);
+    if (it != g_profiles.end()) return it->second;
+    Profile &p = g_profiles[id];
+    p.kind = kind;
+    p.id = id;
+    p.name = id == "keyboard" ? "Keyboard" : id == "default" ? "Default (any other controller)" : "";
+    load_or_create(p);
+    return p;
+}
+
+Profile *by_id(const std::string &id) {
+    auto it = g_profiles.find(id);
+    return it == g_profiles.end() ? nullptr : &it->second;
+}
+
+bool pad_connected(const std::string &guid) {
+    for (const Pad &p : g_pads) if (p.guid == guid) return true;
+    return false;
+}
+
+bool is_guid_file(const std::string &f) {   // 32 hex digits and ".ini"
+    if (f.size() != 36 || f.compare(32, 4, ".ini") != 0) return false;
+    for (int i = 0; i < 32; ++i) if (!SDL_isxdigit((unsigned char)f[i])) return false;
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// pads
+
+void pad_added(SDL_JoystickID id) {
+    for (const Pad &p : g_pads) if (p.id == id) return;
+    SDL_Gamepad *gp = SDL_OpenGamepad(id);
+    if (!gp) { say(std::string("input: could not open a controller: ") + SDL_GetError()); return; }
+    char buf[40] = "";
+    SDL_GUIDToString(SDL_GetJoystickGUIDForID(id), buf, sizeof buf);
+    Pad pad{id, gp, buf};
+    g_pads.push_back(pad);
+    const char *nm = SDL_GetGamepadName(gp);
+    const std::string name = nm && *nm ? nm : "Controller";
+    const Family fam = family_of(SDL_GetGamepadType(gp));
+    Profile *pp = by_id(pad.guid);
+    if (!pp) {
+        pp = &g_profiles[pad.guid];
+        pp->kind = Kind::Pad;
+        pp->id = pad.guid;
+        pp->name = name;
+        pp->family = fam;
+        load_or_create(*pp);
+    } else {   // known from an earlier session: what SDL says now is what is shown
+        pp->name = name;
+        pp->family = fam;
+        if (!pp->exists && fam != Family::Generic) { pp->dirty = true; pp->dirty_at = 0; }
+    }
+    say("input: controller connected: " + pp->name + " (" + family_name(pp->family) + ", " + pad.guid + ")" +
+        (pp->family == Family::Generic && !pp->exists ? ": not set up, it uses the default profile" : ""));
+}
+
+void pad_removed(SDL_JoystickID id) {
+    for (size_t i = 0; i < g_pads.size(); ++i) {
+        if (g_pads[i].id != id) continue;
+        const std::string guid = g_pads[i].guid;
+        SDL_CloseGamepad(g_pads[i].gp);
+        g_pads.erase(g_pads.begin() + i);
+        const Profile *p = by_id(guid);
+        say("input: controller removed: " + (p ? p->name : guid));
+        if ((g_cap.active && g_cap.id == guid && !pad_connected(guid)) || (g_wiz.active && g_wiz.id == guid && !pad_connected(guid))) {
+            cancel();
+            g_notice = "The controller was unplugged.";
+        }
+        return;
+    }
+}
+
+// the pad of an event belongs to the profile being edited? ("default" takes any pad)
+bool from_target(SDL_JoystickID which, const std::string &id) {
+    if (id == "default") return true;
+    for (const Pad &p : g_pads) if (p.id == which) return p.guid == id;
+    return false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// binding
+
+
+void finish_capture() { g_cap = Capture(); }
+
+// put val on the action; a taken input asks first (swap or replace), a fixed one refuses
+void bind(Profile &p, int a, const std::string &val) {
+    const Action *as = acts(p.kind);
+    if (p.v[a] == val) { g_notice.clear(); finish_capture(); return; }
+    int other = -1;
+    for (int b = 0; b < kActions; ++b) if (b != a && p.v[b] == val && val != "none") { other = b; break; }
+    if (other >= 0) {
+        if (as[other].role == Role::Host) {
+            g_notice = std::string("That input is ") + as[other].label + "; choose another.";
+            return;   // the capture stays open
+        }
+        if (g_wiz.active) {   // the wizard says what it took
+            p.v[other] = "none";
+            g_notice = std::string(as[other].label) + " was on that input and is now unbound.";
+        } else {
+            g_pending = {p.id, a, other, val};
+            g_conflict.active = true;
+            g_conflict.other_label = as[other].label;
+            g_conflict.text = std::string("That input is already ") + as[other].label + ".";
+            return;
+        }
+    } else {
+        g_notice.clear();
+    }
+    p.v[a] = val;
+    touch(p);
+    if (!g_wiz.active) finish_capture();
+}
+
+const char *const kWizardSteps[] = {"Press the button for Cross: jump and confirm.", "Press the button for Circle: interact and cancel.",
+                                    "Press the button for L.", "Press the button for R.", "Move the left stick all the way round.",
+                                    "Move the right stick all the way round."};
+const int kWizardAction[] = {0, 1, 4, 5};   // cross, circle, l, r
+
+void wizard_say() { g_wiz.text = kWizardSteps[g_wiz.step]; }
+
+void wizard_next() {
+    ++g_wiz.step;
+    if (g_wiz.step < 6) { wizard_say(); return; }
+    Profile *p = by_id(g_wiz.id);
+    if (p) { p->exists = true; p->dirty = true; p->dirty_at = SDL_GetTicks(); }
+    say("input: " + (p ? p->name : g_wiz.id) + " is set up");
+    g_wiz = Wizard();
+    g_cap = Capture();
+    g_notice = "Done. This controller has its own profile now.";
+}
+
+bool pad_value_of_event(const SDL_Event &e, std::string &val) {
+    if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (e.gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE) { g_notice = "Guide opens the game's menu and cannot be bound."; return false; }
+        for (const ButtonName &b : kButtons) if (b.button == e.gbutton.button) { val = b.name; return true; }
+        g_notice = "The game cannot use that button.";
+        return false;
+    }
+    if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && e.gaxis.value > kStickThreshold) {
+        if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) { val = "lefttrigger"; return true; }
+        if (e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) { val = "righttrigger"; return true; }
+    }
+    return false;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+const char *family_name(Family f) {
+    switch (f) {
+    case Family::Xbox: return "Xbox";
+    case Family::PlayStation4: return "PlayStation 4 / 5";
+    case Family::PlayStation3: return "PlayStation 3";
+    case Family::SwitchPro: return "Switch Pro";
+    default: return "Generic";
+    }
+}
+const Action *actions(Kind kind) { return acts(kind); }
+bool available() { return !g_dir.empty(); }
+std::string folder() { return g_dir; }
+
+void init(void (*log)(const std::string &line)) {
+    g_log = log;
+    g_dir = input_dir();
+    if (g_dir.empty()) say("input: no user data folder: controller and keyboard settings cannot be saved");
+    else {
+        const std::string map = g_dir + "ps3_mapping.txt", text = std::string("# SDL gamepad mapping for the DualShock 3 (written by the ChronoVan launcher)\n") + kPs3Mapping + "\n";
+        size_t n = 0;
+        void *old = SDL_LoadFile(map.c_str(), &n);
+        const bool same = old && std::string(static_cast<const char *>(old), n) == text;
+        SDL_free(old);
+        if (!same && !SDL_SaveFile(map.c_str(), text.data(), text.size())) say("input: could not write " + map + ": " + SDL_GetError());
+    }
+    if (SDL_AddGamepadMapping(kPs3Mapping) < 0) say(std::string("input: the DualShock 3 mapping was refused: ") + SDL_GetError());
+    profile("keyboard", Kind::Keyboard);
+    profile("default", Kind::Default);
+    if (!g_dir.empty()) {   // pads known from earlier sessions
+        int n = 0;
+        char **names = SDL_GlobDirectory(g_dir.c_str(), "*.ini", 0, &n);
+        for (int i = 0; names && i < n; ++i) {
+            const std::string f = names[i];
+            if (!is_guid_file(f)) continue;
+            Profile &p = profile(f.substr(0, 32), Kind::Pad);
+            if (p.name.empty()) p.name = "Controller " + p.id.substr(0, 8);
+        }
+        SDL_free(names);
+    }
+    int count = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    for (int i = 0; ids && i < count; ++i) pad_added(ids[i]);
+    SDL_free(ids);
+}
+
+void shutdown() {
+    for (auto &kv : g_profiles) if (kv.second.dirty) save_now(kv.second);
+    for (Pad &p : g_pads) SDL_CloseGamepad(p.gp);
+    g_pads.clear();
+}
+
+void update() {
+    const Uint64 now = SDL_GetTicks();
+    for (auto &kv : g_profiles) {
+        Profile &p = kv.second;
+        if (p.dirty && now >= p.dirty_at + 300) save_now(p);
+    }
+}
+
+bool event(const SDL_Event &e) {
+    if (e.type == SDL_EVENT_GAMEPAD_ADDED) { pad_added(e.gdevice.which); return false; }
+    if (e.type == SDL_EVENT_GAMEPAD_REMOVED) { pad_removed(e.gdevice.which); return false; }
+    if (!g_cap.active && !g_wiz.active) return false;
+    const bool pad_event = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    const bool key_event = e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat;
+    if (e.type == SDL_EVENT_KEY_UP) return false;
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.repeat) return true;
+    if (key_event && e.key.scancode == SDL_SCANCODE_ESCAPE) { if (g_conflict.active) resolve(2); else cancel(); return true; }
+    if (g_conflict.active) return key_event || pad_event;   // the prompt's buttons are clicked with the mouse
+    const std::string id = g_wiz.active ? g_wiz.id : g_cap.id;
+    Profile *p = by_id(id);
+    if (!p) return false;
+
+    if (g_wiz.active && g_wiz.step >= 4) {   // the sticks: seen, not bound
+        if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && from_target(e.gaxis.which, id)) {
+            const bool left = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX || e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY;
+            const bool right = e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTX || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTY;
+            const int abs_v = e.gaxis.value < 0 ? -e.gaxis.value : e.gaxis.value;
+            if (abs_v > kStickThreshold && ((g_wiz.step == 4 && left) || (g_wiz.step == 5 && right))) wizard_next();
+        }
+        return key_event || pad_event;
+    }
+    if (p->kind == Kind::Keyboard) {
+        if (!key_event) return pad_event;
+        const SDL_Scancode sc = e.key.scancode;
+        if (const Reserved *r = reserved_key(sc)) { g_notice = std::string(r->why) + " It cannot be bound."; return true; }
+        const char *nm = SDL_GetScancodeName(sc);
+        if (!nm || !*nm || SDL_GetScancodeFromName(nm) != sc) { g_notice = "That key has no name the game can read."; return true; }
+        bind(*p, g_cap.action, nm);
+        return true;
+    }
+    if (key_event) return true;
+    if (!pad_event) return false;
+    const SDL_JoystickID which = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? e.gbutton.which : e.gaxis.which;
+    if (!from_target(which, id)) return true;
+    std::string val;
+    if (!pad_value_of_event(e, val)) return true;
+    const int action = g_wiz.active ? kWizardAction[g_wiz.step] : g_cap.action;
+    bind(*p, action, val);
+    if (g_wiz.active && !g_conflict.active && p->v[action] == val) wizard_next();
+    return true;
+}
+
+std::vector<Device> devices() {
+    std::vector<Device> out;
+    auto add = [&](const Profile &p) {
+        Device d;
+        d.kind = p.kind;
+        d.id = p.id;
+        d.name = p.name;
+        d.family = p.kind == Kind::Pad ? p.family : Family::Generic;
+        d.connected = p.kind != Kind::Pad || pad_connected(p.id);
+        d.ready = p.kind != Kind::Pad || p.family != Family::Generic || p.exists;
+        out.push_back(d);
+    };
+    add(g_profiles["keyboard"]);
+    for (int f = 0; f < 5; ++f) {
+        std::vector<const Profile *> here;
+        for (const auto &kv : g_profiles) if (kv.second.kind == Kind::Pad && (int)kv.second.family == f) here.push_back(&kv.second);
+        std::stable_sort(here.begin(), here.end(), [](const Profile *a, const Profile *b) { return pad_connected(a->id) > pad_connected(b->id); });
+        for (const Profile *p : here) add(*p);
+    }
+    add(g_profiles["default"]);
+    return out;
+}
+
+bool find(const std::string &id, Device &out) {
+    for (const Device &d : devices()) if (d.id == id) { out = d; return true; }
+    return false;
+}
+
+std::string value(const std::string &id, int action) {
+    const Profile *p = by_id(id);
+    return p && action >= 0 && action < kActions ? p->v[action] : "none";
+}
+
+std::string label(const std::string &id, int action) {
+    const Profile *p = by_id(id);
+    if (!p || action < 0 || action >= kActions) return "";
+    const std::string &v = p->v[action];
+    if (v == "none") return "unbound";
+    if (p->kind == Kind::Keyboard) return v;
+    static const struct { const char *name, *text; } plain[] = {
+        {"back", "Back / Select"}, {"start", "Start / Menu"}, {"leftstick", "Left stick click"}, {"rightstick", "Right stick click"},
+        {"leftshoulder", "Left bumper"}, {"rightshoulder", "Right bumper"}, {"dpup", "D-pad up"}, {"dpdown", "D-pad down"},
+        {"dpleft", "D-pad left"}, {"dpright", "D-pad right"}, {"lefttrigger", "Left trigger"}, {"righttrigger", "Right trigger"},
+        {"misc1", "Extra button"}, {"touchpad", "Touchpad"}};
+    for (const auto &pl : plain) if (v == pl.name) return pl.text;
+    for (const ButtonName &b : kButtons) {   // the face buttons, as printed on this family's pad, and where they are
+        if (v != b.name) continue;
+        static const char *const pos[] = {"bottom", "right", "left", "top"};
+        const char *printed = "";
+        switch (SDL_GetGamepadButtonLabelForType(type_of(p->kind == Kind::Pad ? p->family : Family::Generic), b.button)) {
+        case SDL_GAMEPAD_BUTTON_LABEL_A: printed = "A"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_B: printed = "B"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_X: printed = "X"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_Y: printed = "Y"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_CROSS: printed = "Cross"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: printed = "Circle"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: printed = "Square"; break;
+        case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: printed = "Triangle"; break;
+        default: break;
+        }
+        return std::string(printed) + (*printed ? " (" : "") + pos[(int)b.button] + (*printed ? ")" : " button");
+    }
+    return v;
+}
+
+bool begin_capture(const std::string &id, int action) {
+    Profile *p = by_id(id);
+    if (!p || action < 0 || action >= kActions || acts(p->kind)[action].role != Role::Guest || g_wiz.active) return false;
+    if (p->kind == Kind::Pad && p->family == Family::Generic && !p->exists) return false;   // set it up first
+    g_cap = {true, id, action};
+    g_conflict = Conflict();
+    g_notice.clear();
+    return true;
+}
+
+void cancel() {
+    if (g_wiz.active) {
+        if (Profile *p = by_id(g_wiz.id)) { *p = g_wiz.backup; p->dirty = false; }
+        g_wiz = Wizard();
+    }
+    g_cap = Capture();
+    g_conflict = Conflict();
+    g_pending = Pending();
+    g_notice.clear();
+}
+
+bool capturing() { return g_cap.active || g_wiz.active || g_conflict.active; }
+int capture_action() { return g_wiz.active ? (g_wiz.step < 4 ? kWizardAction[g_wiz.step] : -1) : g_cap.active ? g_cap.action : -1; }
+const std::string &capture_id() { return g_wiz.active ? g_wiz.id : g_cap.id; }
+const std::string &notice() { return g_notice; }
+const Conflict &conflict() { return g_conflict; }
+
+void resolve(int choice) {
+    Profile *p = by_id(g_pending.id);
+    if (p && choice != 2 && g_pending.action >= 0) {
+        if (choice == 0) p->v[g_pending.other] = p->v[g_pending.action];   // swap: the other action gets what this one had
+        else p->v[g_pending.other] = "none";
+        p->v[g_pending.action] = g_pending.val;
+        touch(*p);
+        g_notice.clear();
+    }
+    const bool wizard = g_wiz.active;
+    g_conflict = Conflict();
+    g_pending = Pending();
+    if (!wizard) finish_capture();
+}
+
+bool begin_wizard(const std::string &id) {
+    Profile *p = by_id(id);
+    if (!p || p->kind != Kind::Pad || p->family != Family::Generic || !pad_connected(id) || g_cap.active || g_wiz.active) return false;
+    g_wiz = Wizard();
+    g_wiz.active = true;
+    g_wiz.id = id;
+    g_wiz.backup = *p;
+    g_wiz.had_file = p->exists;
+    to_preset(*p);   // starts from the standard layout; what the player presses replaces it and is said
+    wizard_say();
+    g_notice.clear();
+    return true;
+}
+bool wizard_active() { return g_wiz.active; }
+const std::string &wizard_text() { return g_wiz.text; }
+
+void reset(const std::string &id) {
+    Profile *p = by_id(id);
+    if (!p) return;
+    cancel();
+    to_preset(*p);
+    if (p->kind == Kind::Pad && p->family == Family::Generic) {   // back to not set up: the file goes, the default profile takes over
+        if (p->exists && !g_dir.empty()) SDL_RemovePath((g_dir + file_of(p->id)).c_str());
+        p->exists = false;
+        p->dirty = false;
+    } else {
+        p->dirty = true;
+        p->dirty_at = SDL_GetTicks();
+    }
+    say("input: " + p->name + " is back to the standard layout");
+}
+
+void reset_all() {
+    std::vector<std::string> ids;
+    for (const auto &kv : g_profiles) ids.push_back(kv.first);
+    for (const std::string &id : ids) reset(id);
+}
+
+void set_game_env() {
+    if (g_dir.empty()) return;
+    for (auto &kv : g_profiles) if (kv.second.dirty) save_now(kv.second);   // the game reads what is on screen now
+    const char *m = SDL_getenv("RECOMP_INPUT_MAP"), *c = SDL_getenv("SDL_GAMECONTROLLERCONFIG_FILE");
+    if (!g_prev_saved) { g_prev_map = m ? m : ""; g_prev_cfg = c ? c : ""; g_prev_saved = true; }
+    SDL_setenv_unsafe("RECOMP_INPUT_MAP", g_dir.c_str(), 1);
+    SDL_setenv_unsafe("SDL_GAMECONTROLLERCONFIG_FILE", (g_dir + "ps3_mapping.txt").c_str(), 1);
+}
+
+void clear_game_env() {
+    if (!g_prev_saved) return;
+    if (g_prev_map.empty()) SDL_unsetenv_unsafe("RECOMP_INPUT_MAP"); else SDL_setenv_unsafe("RECOMP_INPUT_MAP", g_prev_map.c_str(), 1);
+    if (g_prev_cfg.empty()) SDL_unsetenv_unsafe("SDL_GAMECONTROLLERCONFIG_FILE");
+    else SDL_setenv_unsafe("SDL_GAMECONTROLLERCONFIG_FILE", g_prev_cfg.c_str(), 1);
+    g_prev_saved = false;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// ChronoVan.exe --input-selftest <file>: the file-free parts, checked in one go (no window, no SDL_Init needed)
+
+int selftest(std::string &report) {
+    int bad = 0, n = 0;
+    auto check = [&](bool ok, const char *what) { ++n; if (!ok) { ++bad; report += std::string("FAIL ") + what + "\n"; } };
+    for (Kind k : {Kind::Keyboard, Kind::Pad}) {   // presets: complete, readable, no input twice
+        Profile p; p.kind = k; p.id = k == Kind::Keyboard ? "keyboard" : "default"; to_preset(p);
+        std::string why;
+        check(parse(serialize(p), p, why), "a preset reads back");
+        for (int i = 0; i < kActions; ++i) check(k == Kind::Keyboard ? valid_key_value(p.v[i]) : valid_pad_value(p.v[i]), "preset values are names the game reads");
+    }
+    {   // a damaged file is refused, an unknown key is not
+        Profile p; p.kind = Kind::Pad; std::string why;
+        check(!parse("padbind_cross = banana\n", p, why), "an unknown button name is damage");
+        check(!parse("padbind_cross = south\npadbind_circle = south\n", p, why), "one input on two actions is damage");
+        check(!parse("garbage\n", p, why), "a line without = is damage");
+        check(parse("# c\nfoo = bar\npadbind_cross = north\npadbind_triangle = south\n", p, why) && p.v[0] == "north" && p.v[1] == "east", "unknown keys are ignored, missing actions keep the preset");
+        Profile k; k.kind = Kind::Keyboard;
+        check(!parse("kbscan_cross = F10\n", k, why), "a host key in keyboard.ini is damage");
+        check(parse("kbscan_cross = Left Shift\n", k, why) && k.v[4] == "Left Shift", "a named key reads");
+    }
+    {   // conflict: swap and replace
+        Profile p; p.kind = Kind::Pad; p.id = "selftest"; to_preset(p);
+        g_profiles["selftest"] = p;
+        Profile &q = g_profiles["selftest"];
+        bind(q, 0, "east");   // Cross onto Circle's button
+        check(g_conflict.active && q.v[0] == "south", "a taken input asks first");
+        g_cap = {true, "selftest", 0};
+        resolve(0);
+        check(q.v[0] == "east" && q.v[1] == "south", "swap exchanges the two inputs");
+        g_cap = {true, "selftest", 0};
+        bind(q, 0, "south");
+        resolve(1);
+        check(q.v[0] == "south" && q.v[1] == "none", "replace unbinds the other action");
+        bind(q, 0, "start");
+        check(!g_conflict.active && q.v[0] == "south" && !g_notice.empty(), "a fixed action's input is refused");
+        g_profiles.erase("selftest");
+        cancel();
+    }
+    check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
+    report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";
+    return bad;
+}
+
+}  // namespace input

@@ -25,6 +25,18 @@ from elsewhere.
 
 ## 3. Set up Nativ
 
+The launcher does this by itself on the first Build. By hand, the same in one command:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\setup.ps1          # -WhatIf: only says what it would do
+```
+
+`tools\setup.ps1` installs, from downloads pinned with their SHA-256 in `tools\nativ.lock`: a portable Git (MinGit) in
+`tools\git` (Assert-Project puts it first on PATH), Project Nativ at the locked commit in `tools\nativ`, the toolchain
+and Python of Nativ's Windows release made from that same commit (`NativRelease`), and `tools\nativ\.venv` made from
+that Python. A part that already exists is left as it is, so an existing checkout is never touched. It downloads about
+300 MB once and needs no administrator rights. Manual equivalent:
+
 ```powershell
 git clone https://github.com/TheLostPantheon/nativ tools\nativ
 cd tools\nativ
@@ -111,7 +123,7 @@ powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -WithSave
 
 Options: `-WithSave` seeds an empty save folder with `out\saves\autosave1`, `-NoRecord` disables input recording,
 `-ShotEvery N` sets the screenshot interval (0 = off). The script copies `out\PCSA00068_hotkey` into the library and
-runs `vitarecomp run PCSA00068`. `jogar.bat` does the same with no capture helpers.
+runs `vitarecomp run PCSA00068`. `-NoRecord -ShotEvery 0` runs it with no capture helpers (what the launcher's Play does).
 
 Do not play while `tools\runner.ps1` is running a job: only one `game_host.exe` at a time.
 
@@ -125,7 +137,7 @@ Do not play while `tools\runner.ps1` is running a job: only one `game_host.exe` 
 | `tools\phase2_gxp_dis_prog.ps1` | Disassembles dumped shader programs: `-Fprog <hex> -Vprog <hex> [-Tag name]` (after `phase2_gxp_dis.ps1` built `usse_dis.exe`) | Windows PowerShell 5.1 |
 | `tools\phase2_bug_sweep.ps1` | Fragment-program bisect on a save: `-InputFile <list>.txt -Build <name> -Prefix <tag>` (defaults: `bug_sweep.txt`, diag build) | Nativ `.venv` |
 | `tools\collect-diagnostics.ps1` | ZIP for a bug report: `session.log`, `*.json` reports, GPU / CPU, play build hash, Nativ lock | Windows PowerShell 5.1 |
-| `tools\phase2_play_manual.ps1` | Play by hand with input recording, screenshots and save copies (`jogar.bat` calls it) | Nativ `.venv` |
+| `tools\phase2_play_manual.ps1` | Play by hand with input recording, screenshots and save copies (the launcher's Play runs it) | Nativ `.venv` |
 | `tools\phase2_reseed.ps1` | Analyze, recompile and build again after a missed function lands in `seeds.txt` | Nativ `.venv` |
 | `tools\runner.ps1` | Restricted job queue for the `phase2_*` probes (`jobs\<name>.json`, D19) | Windows PowerShell 5.1 |
 | `tools\phase2_syntax_check.ps1` | Parses every script; the CI runs it | Windows PowerShell 5.1 |

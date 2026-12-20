@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gotolouco/ChronoVan/releases/tag/v0.2"><img src="https://img.shields.io/badge/Release-v0.2-blue" alt="Release v0.2" /></a>
+  <a href="https://github.com/gotolouco/ChronoVan/releases/tag/v0.3"><img src="https://img.shields.io/badge/Release-v0.3-blue" alt="Release v0.3" /></a>
   <img src="https://img.shields.io/badge/Status-Playable-brightgreen" alt="Status: Playable" />
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6" alt="Platform: Windows x64" />
 </p>
@@ -35,8 +35,8 @@ play: nothing is emulated while you play. It runs at 30 FPS, with sound, saves a
 
 ## Download
 
-Latest release: **[v0.2](https://github.com/gotolouco/ChronoVan/releases/tag/v0.2)**. What changed:
-[CHANGELOG.md](CHANGELOG.md).
+Latest release: **[v0.3](https://github.com/gotolouco/ChronoVan/releases/tag/v0.3)**: download `ChronoVan-v0.3-windows.zip`.
+What changed: [CHANGELOG.md](CHANGELOG.md).
 
 ## How to play
 
@@ -49,34 +49,42 @@ Latest release: **[v0.2](https://github.com/gotolouco/ChronoVan/releases/tag/v0.
 | PS Vita firmware | `PSVUPDAT.PUP` |
 | A PC | Windows 10 / 11 x64 with a Vulkan-capable graphics card |
 
-### With the Launcher (coming soon)
+### With the Launcher
 
-The ChronoVan Launcher will do everything from one window, without a command prompt:
+The ChronoVan Launcher does everything from one window, without a command prompt:
 
-1. **Install**: pick your three files once; the launcher builds the game (about 7 to 9 minutes).
-2. **Play**.
+1. Extract the zip anywhere and open `ChronoVan.exe`.
+2. **Install**: pick your three files once. The launcher checks them, then builds the game (about 7 to 9 minutes).
+   The first time it also downloads what the build needs (about 300 MB: portable Git, Project Nativ and its
+   toolchain); it asks before it does.
+3. **Play**.
 
-It also opens your saves folder and makes a diagnostics ZIP for bug reports.
+It also opens your saves folder, makes a diagnostics ZIP for bug reports and sets up your keyboard and controllers
+(Settings).
 
-### Until then
+### Without the Launcher
 
-Set up once by following [docs/BUILDING.md](docs/BUILDING.md), then double-click `jogar.bat`.
+Set up once by following [docs/BUILDING.md](docs/BUILDING.md), then run `powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -NoRecord -ShotEvery 0`.
 Your saves and how to back them up: [docs/player-guide.md](docs/player-guide.md).
 
 ## Controls
 
-Controllers work out of the box. Remap anything in the **F10** menu, *Controls* page.
+Controllers work out of the box (PlayStation 4/5, PlayStation 3, Xbox, Switch Pro; any other pad gets a short set-up
+in the launcher). Change any key or button in the launcher, under **Settings > Keyboard and controllers**. The game's
+**F10** menu, *Controls* page, shows them but does not change them when the game is started from the launcher.
+Every pad has the same layout: the bottom face button jumps (A on Xbox, B on a Switch Pro). The full table, with the
+Vita and PS3 originals, is in [docs/player-guide.md](docs/player-guide.md).
 
 | Vita input | Keyboard / mouse | Controller (PlayStation / Xbox) |
 |---|---|---|
 | D-pad | Arrow keys | D-pad |
 | Left / right stick | W A S D / mouse | Sticks |
 | Cross / Circle / Square / Triangle | Space / C / F / E | Same buttons / A, B, X, Y |
-| L / R | Q / R, or mouse buttons | L2 / R2 (LT / RT) |
+| L / R | Q / R, or mouse buttons | L1 / R1 (LB / RB) |
 | Start / Select | Enter / Tab | Options / Share (Menu / View) |
 | Binocucom (front touch icon) | **F3** | **L3** (stick click) |
-| Front touch panel | Alt + click or drag | Touchpad, or hold L1 (LB) + stick cursor |
-| Rear touch panel | Right mouse button | Touchpad with R1 (RB) held |
+| Front touch panel | Alt + click or drag | Touchpad, or hold L2 (LT) + stick cursor |
+| Rear touch panel | Right mouse button | Touchpad with R2 (RT) held |
 | Motion sensor | — | DualShock 4 / DualSense gyro; R3 recentres |
 
 | Key | Action |
@@ -84,6 +92,8 @@ Controllers work out of the box. Remap anything in the **F10** menu, *Controls* 
 | **F10** / Esc | Settings menu |
 | F1 | On-screen FPS |
 | F2 | Render scale 1x to 6x |
+
+F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game; the launcher does not let you assign them to anything else.
 
 ## Known issues
 

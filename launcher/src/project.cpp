@@ -6,6 +6,16 @@
 
 #include <cctype>
 
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#endif
+
 bool file_exists(const std::string &path) {
     SDL_PathInfo info;
     return SDL_GetPathInfo(path.c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
@@ -14,6 +24,20 @@ bool file_exists(const std::string &path) {
 bool dir_exists(const std::string &path) {
     SDL_PathInfo info;
     return SDL_GetPathInfo(path.c_str(), &info) && info.type == SDL_PATHTYPE_DIRECTORY;
+}
+
+double free_gb(const std::string &dir) {
+#ifdef _WIN32
+    const int n = MultiByteToWideChar(CP_UTF8, 0, dir.c_str(), -1, nullptr, 0);
+    if (n <= 0) return -1;
+    std::wstring w(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, dir.c_str(), -1, &w[0], n);
+    ULARGE_INTEGER avail;
+    if (GetDiskFreeSpaceExW(w.c_str(), &avail, nullptr, nullptr)) return avail.QuadPart / 1073741824.0;
+#else
+    (void)dir;   // shortcut: Windows only, Phase 2 asks the engine
+#endif
+    return -1;
 }
 
 std::string file_url(const std::string &path) {
@@ -77,9 +101,11 @@ bool Project::load() {
     }
     if (root.empty()) { error = "ChronoVan folder not found: put the launcher inside the ChronoVan folder"; return false; }
 
-    std::string psd1, builds;
+    std::string psd1, text;
     if (!read_text(path("project.psd1"), psd1)) { error = "cannot read project.psd1"; return false; }
     title_id = psd1_value(psd1, "TitleId");
+    region = psd1_value(psd1, "Region");
+    version = psd1_value(psd1, "Version");
     std::string leaf = psd1_value(psd1, "LibraryLeaf");
     std::string builds_file = psd1_value(psd1, "BuildsFile");
     if (title_id.empty() || leaf.empty() || builds_file.empty()) { error = "project.psd1 lacks TitleId, LibraryLeaf or BuildsFile"; return false; }
@@ -102,19 +128,23 @@ bool Project::load() {
 #  endif
 #endif
 
-    if (!read_text(path(builds_file), builds)) { error = "cannot read " + builds_file; return false; }
-    for (size_t open = builds.find('{', 1); open != std::string::npos; open = builds.find('{', open + 1)) {
-        size_t close = builds.find('}', open);
+    if (!read_text(path(builds_file), text)) { error = "cannot read " + builds_file; return false; }
+    builds.clear();
+    for (size_t open = text.find('{', 1); open != std::string::npos; open = text.find('{', open + 1)) {
+        size_t close = text.find('}', open);
         if (close == std::string::npos) break;
-        std::string obj = builds.substr(open, close - open + 1);
-        if (json_string(obj, "status") == "play") { play_build = json_string(obj, "name"); break; }
+        std::string obj = text.substr(open, close - open + 1);
+        BuildEntry e{json_string(obj, "name"), json_string(obj, "purpose"), json_string(obj, "status")};
+        if (e.name.empty()) continue;
+        if (e.status == "play" && play_build.empty()) play_build = e.name;
+        builds.push_back(e);
     }
     if (play_build.empty()) { error = builds_file + " has no build with status \"play\""; return false; }
     return true;
 }
 
-bool Project::build_installed() const {
-    std::string d = build_dir() + kSep;
+bool Project::build_installed(const std::string &name) const {
+    std::string d = build_dir(name) + kSep;
     if (!file_exists(d + "game_host.exe")) return false;
     int count = 0;   // build.ps1 publishes *.exe, *.img and *.dll; an .img name is not fixed
     char **imgs = SDL_GlobDirectory(d.c_str(), "*.img", 0, &count);
@@ -125,8 +155,8 @@ bool Project::build_installed() const {
 bool Project::nativ_ready(std::string &missing) const {
     const std::string n = path(std::string("tools") + kSep + "nativ" + kSep);
     const std::string checks[][2] = {
-        {n + "pipeline" + kSep + "vitarecomp.py", "Project Nativ in tools\\nativ (docs/BUILDING.md section 3)"},
-        {n + "toolchain" + kSep + "llvm-mingw", "the Nativ toolchain in tools\\nativ\\toolchain"},
+        {n + "pipeline" + kSep + "vitarecomp.py", "Project Nativ (tools\\nativ)"},
+        {n + "toolchain" + kSep + "llvm-mingw", "the Nativ toolchain (tools\\nativ\\toolchain)"},
         {path("tools") + kSep + "nativ.lock", "tools\\nativ.lock"},
     };
     for (const auto &c : checks) {
@@ -135,7 +165,7 @@ bool Project::nativ_ready(std::string &missing) const {
 #ifdef _WIN32
     // the same two places as Get-Python in tools\lib\common.ps1
     if (!file_exists(n + ".venv\\Scripts\\python.exe") && !file_exists(path(".venv\\Scripts\\python.exe"))) {
-        missing = "Python 3.12 venv in tools\\nativ\\.venv (docs/BUILDING.md section 3)";
+        missing = "the Python venv (tools\\nativ\\.venv)";
         return false;
     }
 #endif
@@ -148,12 +178,35 @@ std::string Project::save_dir() const {
     return library + s + "decrypted" + s + title_id + s + "recomp" + s + "fs" + s + "savedata0";
 }
 
-static std::string settings_file() {
+// the launcher's own folder in the user's data: Local, not Roaming (SDL_GetPrefPath's place), because it holds this machine's paths and
+// pads. Everything the launcher keeps for the player is under it, and this is the one place that names it.
+static std::string data_dir() {
+#ifdef _WIN32
+    const char *local = SDL_getenv("LOCALAPPDATA");
+    if (!local || !*local) return "";
+    const std::string dir = std::string(local) + "\\ChronoVan\\Launcher";
+    if (!SDL_CreateDirectory(dir.c_str())) return "";
+    return dir + kSep;
+#else
     char *pref = SDL_GetPrefPath("ChronoVan", "Launcher");
     if (!pref) return "";
-    std::string f = std::string(pref) + "launcher.ini";
+    const std::string dir = pref;
     SDL_free(pref);
-    return f;
+    return dir;
+#endif
+}
+
+static std::string settings_file() {
+    const std::string d = data_dir();
+    return d.empty() ? "" : d + "launcher.ini";
+}
+
+std::string input_dir() {
+    const std::string d = data_dir();
+    if (d.empty()) return "";
+    const std::string dir = d + "input";
+    if (!SDL_CreateDirectory(dir.c_str())) return "";
+    return dir + kSep;
 }
 
 bool Settings::load() {
@@ -173,6 +226,8 @@ bool Settings::load() {
         if (key == "pkg") pkg = value;
         else if (key == "rif") rif = value;
         else if (key == "pup") pup = value;
+        else if (key == "animations") animations = value != "0";
+        else if (key == "minimize_on_play") minimize_on_play = value != "0";
     }
     return true;
 }
@@ -180,6 +235,7 @@ bool Settings::load() {
 bool Settings::save() const {
     std::string f = settings_file();
     if (f.empty()) return false;
-    std::string text = "pkg=" + pkg + "\nrif=" + rif + "\npup=" + pup + "\n";
+    std::string text = "pkg=" + pkg + "\nrif=" + rif + "\npup=" + pup + "\nanimations=" + (animations ? "1" : "0") +
+                       "\nminimize_on_play=" + (minimize_on_play ? "1" : "0") + "\n";
     return SDL_SaveFile(f.c_str(), text.data(), text.size());
 }
