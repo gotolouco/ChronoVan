@@ -38,6 +38,6 @@ logs/** export-ignore
 VITA_PROJECT_STATE.md export-ignore
 docs/GATE_DECISION.md export-ignore
 docs/analyze_PCSA00068.md export-ignore
-# kept: jogar.bat runs phase2_play_manual.ps1; CI runs phase2_syntax_check.ps1
+# kept: the launcher runs phase2_play_manual.ps1; CI runs phase2_syntax_check.ps1
 tools/phase2_play_manual.ps1 -export-ignore
 tools/phase2_syntax_check.ps1 -export-ignore

@@ -4,6 +4,8 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 
 ## [Unreleased]
 
+## [v0.3] - 26/12/19
+
 ### Added
 - Launcher: **Build** installs what the game needs by itself (`tools/setup.ps1`: MinGit, Project Nativ at the locked commit, its toolchain and Python), pinned by SHA-256 in `tools/nativ.lock` (D70).
 - Launcher: checks the PKG, RIF and PUP one by one and the 15 GB of free space; Cancel at every step; a log panel with Copy, Save as and colours.
@@ -17,6 +19,10 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 - Cancel sends Ctrl+C through a helper (`ChronoVan.exe --ctrl-c <pid>`); the launcher no longer attaches to the build's console, which used to close it.
 - "Check for updates" is now "Releases page".
 - The launcher's settings moved to `%LOCALAPPDATA%\ChronoVan\Launcher\launcher.ini` (they were in Roaming).
+- The release zip holds only what a player runs: no `.github`, launcher sources, demo GIFs, decision log or development docs.
+
+### Removed
+- `jogar.bat` (the launcher's Play and `tools\phase2_play_manual.ps1` do the same).
 
 ### Fixed
 - Accents in the launcher's log (`operação`, `variável`): the scripts now write UTF-8 (`tools/lib/common.ps1`).
