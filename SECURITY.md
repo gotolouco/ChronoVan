@@ -1,7 +1,7 @@
 # Security policy
 
 ## Scope
-In scope: the scripts in `tools/`, the launcher in `launcher/`, `jogar.bat`, the CI workflow, and the runtime patches
+In scope: the scripts in `tools/`, the launcher in `launcher/`, the CI workflow, and the runtime patches
 in `patches/` (for example a script that runs an untrusted file, writes outside the project or the Nativ library, leaks
 local paths or credentials, or a patch that corrupts memory). Out of scope: Project Nativ itself (report to its
 repository) and the game.

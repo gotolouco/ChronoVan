@@ -2,7 +2,7 @@
 
 ## Before you play
 - One instance at a time: close `tools\runner.ps1` first (Ctrl+C, or create `jobs\STOP`).
-- The game opens in a window, on the current play build (`jogar.bat`, or `tools\phase2_play_manual.ps1`).
+- The game opens in a window, on the current play build (Play in the launcher, or `tools\phase2_play_manual.ps1`).
 
 ## Keyboard and mouse
 | Action | Key |
