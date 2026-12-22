@@ -58,7 +58,7 @@ Build.
   updater runs that code as you. The builds are not signed. If that risk is too much, turn the check off and download
   releases by hand.
 - **Unsigned programs.** Microsoft Defender or SmartScreen may warn about or quarantine a new `ChronoVan.exe`. If the new
-  version does not start, restore it from Defender's history only if its SHA-256 matches the release page, or use
+  version does not start, restore it from Defender's history only if its SHA-256 matches the `ChronoVan.exe` one on the release page, or use
   **Roll back**.
 - **A local zip** (Settings > **Update from a zip**) is checked against the `.sha256` file beside it. That proves the
   zip was not damaged, not who made it.

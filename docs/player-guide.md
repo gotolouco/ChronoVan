@@ -13,6 +13,11 @@ The launcher says "about 30 to 40 minutes" for the first install. It was measure
 
 The progress bar is based on the same two installs. The longest step is the last one, "compiling the game": about 20 minutes on the desktop PC. On a slower PC the bar slows down near the end of a step. Look at the CPU use in Task Manager before you cancel: if it is busy, the install is still working.
 
+## Updates and antivirus warnings
+The launcher is not signed, so Microsoft Defender or SmartScreen may warn about it or quarantine `ChronoVan.exe`. Download it only from the [releases page](https://github.com/gotolouco/ChronoVan/releases), which lists two SHA-256 values: check the zip's after downloading, and `ChronoVan.exe`'s before you restore a quarantined one.
+
+From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** when it appears. **Settings** has **Roll back to vX**, **Update from a zip** and a switch for the check. If the update changed the game's patches, Play waits until you press **Rebuild**. v0.3 and older are updated by hand: extract the new zip over your folder.
+
 ## Keyboard and mouse
 | Action | Key |
 |---|---|
