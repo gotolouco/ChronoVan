@@ -610,3 +610,11 @@ Pick: `tools\update.ps1` does the network and the file work; the launcher only s
 Reason: no new dependency, and a player can get back to a working folder. Updating Nativ in place would need `setup.ps1` to move an existing checkout, which it does not do.
 Evidence: on Windows on 2026-12-22 the syntax check passed (33 files, 0 with errors), `tools\selftest_update.ps1` passed (18 ok, 0 failed) and `launcher\build.ps1` compiled. `launcher\tests\version_test.cpp` (15 cases) passed with g++. Not run yet: a real download, a swap started from the launcher, the relaunch and the automatic rollback.
 Rollback: remove `tools\update.ps1`, `tools\selftest_update.ps1`, `launcher\src\update.cpp`, `update.h`, `version.h`, `launcher\tests`, their calls in `ui.cpp`, `main.cpp`, `project.cpp` and `engine.cpp`, the manifest in `launcher\build.ps1` and the stale mark in `tools\build.ps1`.
+
+## [2026-12-22 01:00] D77 - The launcher caps its frame rate (#11)
+
+Finding: during a clean build `ChronoVan.exe` used about 11% of the CPU. The loop was limited only by vsync, and `app_frame` looked at the build folders on every frame.
+Pick: present mode MAILBOX where the device has it (VSYNC otherwise); at most 60 frames a second, 15 while the window has no input focus; `build_installed` and `nativ_ready` are read once a second and after every job.
+Reason: both are cheap to do and cannot slow the build or the game. Drawing only on events would break the animations.
+Evidence: idle, on the desktop PC (Ryzen 5 5500 + Radeon RX 7600), 2026-12-22, percent of one core, focused / not focused: v0.3.1 before this change 100 / 100; with the frame cap and VSYNC 76 / 0. The 0 without focus says drawing is cheap, so the focused cost is taken to be the wait for the screen. With MAILBOX: 0 to 2 / 0, which confirms it. Not measured yet: during a build.
+Rollback: put VSYNC back, and remove the delay at the top of the loop in `main.cpp` and `disk()` in `ui.cpp`.

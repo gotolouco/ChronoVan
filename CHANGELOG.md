@@ -10,6 +10,7 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 - The game stopped with exit code 2 on a clean install: the analysis misses the function at `0x8165924c`. It is now in the pack (`FUNCTION_SEEDS` in `overrides/PCSA00068/pack.toml`).
 - The game did not start (exit code 103, "did not find executable") after the ChronoVan folder was moved or renamed: `tools/lib/common.ps1` now points the Python environment at its new place (#12). A build cut short before the move is also put back from the new place.
 - The install time and progress bar came from a PC with earlier builds ("about 7 to 9 minutes", stuck on the last step). The launcher now says 30 to 40 minutes for a first install, weights the steps by clean builds, and moves the bar inside a step (#11).
+- The launcher kept a CPU core busy while idle, waiting for the screen. It now draws at most 60 frames a second, 15 without focus, without that wait, and looks at the build folders once a second (#11, D77).
 
 ### Added
 - **Updater (beta).** The launcher offers **Update to vX** when there is a newer release: it checks the SHA-256, swaps its files, and puts the old ones back if the new version does not start. Settings has **Roll back to vX**, **Update from a zip** and a switch for the check. After an update that changed `overrides/` or `patches/`, Play waits for a Rebuild (`tools/update.ps1`, D76). It starts working from this release on: v0.3 and older are updated by hand.

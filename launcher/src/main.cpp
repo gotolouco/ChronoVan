@@ -39,7 +39,9 @@ int main(int argc, char **argv) {
         SDL_Quit();
         return 1;
     }
-    SDL_SetGPUSwapchainParameters(gpu, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
+    // VSYNC waits for the screen inside the driver, busy on one core (#11); MAILBOX does not wait or tear: the loop paces itself
+    SDL_SetGPUSwapchainParameters(gpu, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+        SDL_WindowSupportsGPUPresentMode(gpu, window, SDL_GPU_PRESENTMODE_MAILBOX) ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_VSYNC);
     SDL_SetWindowMinimumSize(window, 720, 480);
     SDL_SetWindowAspectRatio(window, 1.5f, 1.5f);   // the design grid is 960 x 640
     // no system title bar: the design draws its own frame; drag, resize and the window buttons come from ui.cpp
@@ -67,7 +69,13 @@ int main(int argc, char **argv) {
     ImGui_ImplSDLGPU3_Init(&info);
 
     bool quit = false;
+    Uint64 frame_at = 0;
     while (!quit) {
+        // 60 frames a second at most, 15 without focus (#11)
+        const Uint64 frame_ms = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) ? 16 : 66;
+        const Uint64 since = SDL_GetTicks() - frame_at;
+        if (since < frame_ms) SDL_Delay((Uint32)(frame_ms - since));
+        frame_at = SDL_GetTicks();
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (!input::event(ev)) ImGui_ImplSDL3_ProcessEvent(&ev);   // a key or button the Controls page is waiting for is not for ImGui

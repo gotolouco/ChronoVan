@@ -81,3 +81,4 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D74 | 2026-12-21 | The missed function is seeded in the pack; a release without the seed is refused | active |
 | D75 | 2026-12-21 | A moved ChronoVan folder repairs its Python environment by itself | active |
 | D76 | 2026-12-21 | The launcher updates itself, with a rollback | active |
+| D77 | 2026-12-22 | The launcher caps its frame rate (#11) | active |

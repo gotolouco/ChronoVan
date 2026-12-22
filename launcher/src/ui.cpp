@@ -107,6 +107,8 @@ bool g_confetti = false;    // install finished: burst on the next frame
 
 // facts for the info panel, read again after every job and settings change
 struct Info { std::string version, built, last_played, saves; } g_info;
+// build_installed and nativ_ready look at the disk: asked once a second, not every frame (#11); refresh_info() asks again
+struct Disk { bool installed = false, nativ = false; std::string missing; Uint64 next = 0; } g_disk;
 ImFont *g_font = nullptr, *g_font_bold = nullptr;
 
 std::mutex g_pick_mu;           // SDL may call the file dialog callback on another thread
@@ -186,6 +188,16 @@ void refresh_info() {
     newest(g_project.save_dir(), "data*.bin", &slots);
     i.saves = slots ? std::to_string(slots) + (slots == 1 ? " slot" : " slots") : "none yet";
     g_info = i;
+    g_disk.next = 0;
+}
+
+const Disk &disk() {
+    if (SDL_GetTicks() >= g_disk.next) {
+        g_disk.installed = g_project.build_installed(play_build());
+        g_disk.nativ = g_project.nativ_ready(g_disk.missing);
+        g_disk.next = SDL_GetTicks() + 1000;
+    }
+    return g_disk;
 }
 
 bool run(Task task, const std::string &script, const std::vector<std::string> &args, const char *status) {
@@ -1095,7 +1107,7 @@ void info_panel() {
          (g_info.version.empty() ? "" : "  |  ChronoVan " + g_info.version));
     g_dl->AddLine(P(x + 18, y + 72), P(x + w - 18, y + 72), rgba(232, 176, 58, 90), S(1));
     float r = y + 86;
-    info_row(r, "Status", !g_project.build_installed(play_build()) ? "Not built yet" : update::stale() ? "Rebuild needed" : "Ready to play");
+    info_row(r, "Status", !disk().installed ? "Not built yet" : update::stale() ? "Rebuild needed" : "Ready to play");
     r += 26;
     info_row(r, "Build", play_build()); r += 26;
     info_row(r, "Built", g_info.built); r += 26;
@@ -1478,9 +1490,9 @@ void app_frame() {
     }
 
     const bool busy = g_task != Task::None || update::busy();
-    const bool installed = g_project.build_installed(play_build());
-    std::string missing;
-    const bool nativ_ok = g_project.nativ_ready(missing);
+    const bool installed = disk().installed;
+    const bool nativ_ok = disk().nativ;
+    const std::string &missing = disk().missing;
 
     stamp(installed);
     files_rows(busy);
