@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "input_profiles.h"
 #include "ui.h"
+#include "update.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -22,6 +23,8 @@ int main(int argc, char **argv) {
         SDL_SaveFile(argv[2], report.data(), report.size());
         return bad;
     }
+    // an update that was cut short is put back before any project file is read
+    if (update::repair_before_start()) return 0;
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ChronoVan", SDL_GetError(), nullptr);
         return 1;
@@ -73,6 +76,8 @@ int main(int argc, char **argv) {
                 app_quit_requested())
                 quit = true;
         }
+        update::frame();
+        if (update::relaunching()) break;   // tools\update.ps1 starts the new launcher once this one is gone
         if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); continue; }
 
         // while a key or button is awaited the pad must not also drive the menus (the press would click the row again)

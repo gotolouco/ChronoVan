@@ -290,6 +290,18 @@ void Job::kill() {
     running_ = false;
 }
 
+bool engine_start(const std::string &exe, const std::string &cwd) {
+    std::wstring cmd, dir = widen(cwd);
+    append_arg(cmd, widen(exe));
+    STARTUPINFOW si = {};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(nullptr, &cmd[0], nullptr, nullptr, FALSE, 0, nullptr, dir.empty() ? nullptr : dir.c_str(), &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
 void Job::release() {
     stop_ = true;
     if (thread_.joinable()) thread_.join();
@@ -369,6 +381,8 @@ bool engine_build_alive(unsigned long, long long) { return false; }   // shortcu
 
 bool Job::attach(unsigned long) { return false; }
 
+bool engine_start(const std::string &, const std::string &) { return false; }
+
 void Job::kill() {
     if (proc_ && running_) SDL_KillProcess(proc_, true);
     if (thread_.joinable()) thread_.join();
@@ -385,16 +399,20 @@ void Job::release() {
 
 #endif
 
-std::vector<std::string> engine_command(const std::string &root, const std::string &script,
-                                        const std::vector<std::string> &script_args) {
+std::vector<std::string> engine_script(const std::string &path, const std::vector<std::string> &script_args) {
 #ifdef _WIN32
     // Phase 1: Windows PowerShell 5.1, the same entry point as the documented CLI flow (no window: CREATE_NO_WINDOW)
     std::vector<std::string> cmd = {"powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                                    "-File", root + "tools\\" + script};
+                                    "-File", path};
     cmd.insert(cmd.end(), script_args.begin(), script_args.end());
     return cmd;
 #else
-    (void)root; (void)script; (void)script_args;
+    (void)path; (void)script_args;
     return {};   // Phase 2: tools/chronovan.py
 #endif
+}
+
+std::vector<std::string> engine_command(const std::string &root, const std::string &script,
+                                        const std::vector<std::string> &script_args) {
+    return engine_script(root + "tools\\" + script, script_args);
 }

@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include <cctype>
+#include <cstdlib>
 
 #ifdef _WIN32
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -50,7 +51,7 @@ std::string file_url(const std::string &path) {
     return url;
 }
 
-static bool read_text(const std::string &path, std::string &out) {
+bool read_text(const std::string &path, std::string &out) {
     size_t size = 0;
     void *data = SDL_LoadFile(path.c_str(), &size);
     if (!data) return false;
@@ -78,7 +79,7 @@ static std::string psd1_value(const std::string &text, const std::string &key) {
 }
 
 // "key": "value" inside one JSON object's text
-static std::string json_string(const std::string &obj, const std::string &key) {
+std::string json_string(const std::string &obj, const std::string &key) {
     size_t k = obj.find("\"" + key + "\"");
     if (k == std::string::npos) return "";
     size_t colon = obj.find(':', k + key.size() + 2);
@@ -196,6 +197,8 @@ static std::string data_dir() {
 #endif
 }
 
+std::string user_data_dir() { return data_dir(); }
+
 static std::string settings_file() {
     const std::string d = data_dir();
     return d.empty() ? "" : d + "launcher.ini";
@@ -228,6 +231,9 @@ bool Settings::load() {
         else if (key == "pup") pup = value;
         else if (key == "animations") animations = value != "0";
         else if (key == "minimize_on_play") minimize_on_play = value != "0";
+        else if (key == "check_updates") check_updates = value != "0";
+        else if (key == "latest_tag") latest_tag = value;
+        else if (key == "last_check") last_check = std::strtoll(value.c_str(), nullptr, 10);
     }
     return true;
 }
@@ -236,6 +242,7 @@ bool Settings::save() const {
     std::string f = settings_file();
     if (f.empty()) return false;
     std::string text = "pkg=" + pkg + "\nrif=" + rif + "\npup=" + pup + "\nanimations=" + (animations ? "1" : "0") +
-                       "\nminimize_on_play=" + (minimize_on_play ? "1" : "0") + "\n";
+                       "\nminimize_on_play=" + (minimize_on_play ? "1" : "0") + "\ncheck_updates=" + (check_updates ? "1" : "0") +
+                       "\nlatest_tag=" + latest_tag + "\nlast_check=" + std::to_string(last_check) + "\n";
     return SDL_SaveFile(f.c_str(), text.data(), text.size());
 }

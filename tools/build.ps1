@@ -245,6 +245,11 @@ $built | ForEach-Object { Copy-Item -LiteralPath $_.FullName $dest -Force }
 $hash = (Get-FileHash (Join-Path $dest 'game_host.exe') -Algorithm SHA256).Hash
 Write-Host "build in $dest ($($built.Count) files)"
 Write-Host "SHA-256 $hash"
+# an update that changed overrides\ or patches\ left logs\build_stale: a new play build clears it
+if ((Get-Build "${title}_$Set").status -eq 'play') {
+  $staleMark = Join-Path $script:P.LogDir 'build_stale'
+  if (Test-Path -LiteralPath $staleMark) { Remove-Item -LiteralPath $staleMark -Force }
+}
 
 } finally {
   if ($lockOurs -and (Test-Path -LiteralPath $running)) { Remove-Item -LiteralPath $running -Force }

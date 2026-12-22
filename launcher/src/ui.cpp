@@ -13,6 +13,7 @@
 #include "input_profiles.h"
 #include "project.h"
 #include "texture.h"
+#include "update.h"
 
 #include <SDL3/SDL.h>
 #include "imgui.h"
@@ -114,6 +115,7 @@ std::string g_pick_result;
 bool g_pick_done = false;
 std::string g_save_path;        // Log > Save as: chosen file (written on the main thread)
 std::string g_save_text;        // the log as it was when Save as was pressed
+std::string g_update_zip;       // Settings > Update from a zip: the chosen file
 
 // one input file's state, checked again when its path changes and once a second (it can be moved or replaced)
 struct Field { std::string path, name, size, reason; bool ok = false; Uint64 next = 0; };
@@ -748,6 +750,22 @@ bool small_button(const char *id, float sx, float sy, const char *icon, const ch
     return pressed;
 }
 
+// "Update to vX" with its beta badge, between the small buttons and the progress caption
+void update_offer(const std::string &tag) {
+    const std::string label = "Update to " + tag;
+    const float tw = font(true)->CalcTextSizeA(S(15), FLT_MAX, 0.0f, label.c_str()).x / g_u;
+    const float bw = font(true)->CalcTextSizeA(S(11), FLT_MAX, 0.0f, "BETA").x / g_u + 10;
+    const float w = tw + bw + 30, x = 265 - w * 0.5f, y = 454;
+    bool hov = false;
+    if (hit("##update", x, y, w, 24, true, hov)) update::apply();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Downloads the release, checks its SHA-256, replaces ChronoVan and restarts it");
+    g_dl->AddRectFilled(P(x, y), P(x + w, y + 24), hov ? IM_COL32(32, 48, 84, 255) : IM_COL32(23, 34, 59, 255), S(5));
+    g_dl->AddRect(P(x, y), P(x + w, y + 24), hov ? IM_COL32(255, 213, 107, 255) : kGold, S(5), 0, S(1.5f));
+    text(true, 15, x + 10, y + 3, kCream, label);
+    g_dl->AddRectFilled(P(x + w - bw - 8, y + 5), P(x + w - 8, y + 19), kAmber, S(3));
+    text(true, 11, x + w - bw - 3, y + 6, IM_COL32(20, 14, 26, 255), "BETA");
+}
+
 void firmware_link(bool busy) {
     if (g_fields[2].ok) return;
     bool hov = false;
@@ -890,6 +908,21 @@ void settings_panel() {
     if (ImGui::Button("Get firmware (PlayStation)")) SDL_OpenURL(kFirmwarePage);
     ImGui::SameLine();
     if (ImGui::Button("Setup guide")) SDL_OpenURL(file_url(g_project.path(std::string("docs") + kSep + "BUILDING.md")).c_str());
+    ImGui::Spacing();
+    ImGui::TextColored(gold, "Updates (beta)");
+    changed |= ImGui::Checkbox("Check for new versions", &g_settings.check_updates);
+    ImGui::BeginDisabled(g_task != Task::None || update::busy());
+    if (ImGui::Button("Update from a zip...")) {
+        static const SDL_DialogFileFilter zip_f[] = {{"Release zip", "zip"}, {"All files", "*"}};
+        pick_file(&g_update_zip, zip_f, 2);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A ChronoVan release zip with its .sha256 file beside it");
+    const std::string back = update::rollback_to();
+    if (!back.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button(("Roll back to " + back).c_str())) update::rollback();
+    }
+    ImGui::EndDisabled();
     ImGui::Spacing();
     ImGui::TextColored(gold, "About");
     ImGui::Text("ChronoVan %s", g_info.version.empty() ? "" : g_info.version.c_str());
@@ -1062,7 +1095,8 @@ void info_panel() {
          (g_info.version.empty() ? "" : "  |  ChronoVan " + g_info.version));
     g_dl->AddLine(P(x + 18, y + 72), P(x + w - 18, y + 72), rgba(232, 176, 58, 90), S(1));
     float r = y + 86;
-    info_row(r, "Status", g_project.build_installed(play_build()) ? "Ready to play" : "Not built yet"); r += 26;
+    info_row(r, "Status", !g_project.build_installed(play_build()) ? "Not built yet" : update::stale() ? "Rebuild needed" : "Ready to play");
+    r += 26;
     info_row(r, "Build", play_build()); r += 26;
     info_row(r, "Built", g_info.built); r += 26;
     info_row(r, "Last played", g_info.last_played); r += 26;
@@ -1312,6 +1346,9 @@ bool app_init(SDL_Window *window, SDL_GPUDevice *gpu) {
     refresh_info();
     g_ask_running = running_build(g_lock);
     g_status = g_project.build_installed(play_build()) ? "Ready. Press Play." : "Pick your files, then Build.";
+    update::init(g_project.root, g_settings, g_info.version, log_line);
+    if (update::stale() && g_project.build_installed(play_build()))
+        g_status = "The update changed the game's patches: press Rebuild first.";
     return true;
 }
 
@@ -1335,12 +1372,14 @@ int app_hit_test(int x, int y, int w, int h) {
 
 // the window was asked to close: false keeps it open (a build is running and the player has not confirmed yet)
 bool app_quit_requested() {
+    if (update::writing()) { g_status = "Installing the update: close the window when it is done."; return false; }
     if (g_task == Task::Build && !g_cancel_at && !g_quit_ok) { g_ask_quit = true; return false; }
     return true;
 }
 
 void app_shutdown() {
     input::shutdown();
+    update::shutdown();
     if (g_task == Task::Play) g_job.release();   // closing the launcher does not close the game
     else {
         // a running build gets the same chance as Cancel to put the tools\nativ files back before it is ended
@@ -1373,6 +1412,11 @@ void app_frame() {
             g_save_text.clear();
         }
     }
+    if (!g_update_zip.empty()) { update::apply_zip(g_update_zip); g_update_zip.clear(); }
+    bool update_failed = false;
+    const std::string update_news = update::take_message(update_failed);
+    if (!update_news.empty()) g_status = update_news;
+    if (update_failed) g_panel = Panel::Log;
     // job output and state
     std::vector<std::string> lines;
     g_job.take_lines(lines);
@@ -1433,7 +1477,7 @@ void app_frame() {
         return;
     }
 
-    const bool busy = g_task != Task::None;
+    const bool busy = g_task != Task::None || update::busy();
     const bool installed = g_project.build_installed(play_build());
     std::string missing;
     const bool nativ_ok = g_project.nativ_ready(missing);
@@ -1442,9 +1486,11 @@ void app_frame() {
     files_rows(busy);
     firmware_link(busy);
 
-    const bool play_on = installed && !busy;
+    const bool stale = installed && update::stale();   // an update changed the patches: this build is the old one
+    const bool play_on = installed && !busy && !stale;
     const bool play_pressed = control("play", 22, 356.4f, 26, 360, 477, 45, play_on);
     play_shine(play_on, play_on && ImGui::IsItemHovered());
+    if (stale && !busy && ImGui::IsItemHovered()) ImGui::SetTooltip("The update changed the game's patches: rebuild first");
     bool play_started = false;
     if (play_pressed) {   // the game reads the profiles from the folder named in its environment (docs/INPUT_MAP.md)
         input::set_game_env();
@@ -1467,9 +1513,13 @@ void app_frame() {
         run(Task::Diag, "collect-diagnostics.ps1", {}, "Collecting diagnostics...");
     }
 
+    const std::string offer = update::offer();
+    if (!offer.empty() && !busy) update_offer(offer);
+
     // progress caption, bar and status line
     std::string caption;
-    if (g_task == Task::Setup) caption = g_setup_step.empty() ? std::string("Installing...") : "Installing " + g_setup_step;
+    if (update::busy()) caption = update::caption();
+    else if (g_task == Task::Setup) caption = g_setup_step.empty() ? std::string("Installing...") : "Installing " + g_setup_step;
     else if (g_task == Task::Check)
         caption = g_patch_n ? "Checking patch " + std::to_string(std::min(g_patch_k + 1, g_patch_n)) + " of " + std::to_string(g_patch_n)
                             : std::string("Checking your files...");
@@ -1480,17 +1530,20 @@ void app_frame() {
                   std::to_string((int)(g_progress * 100 + 0.5f)) + "%)";
     else if (g_progress >= 1.0f) caption = "Build finished (100%)";
     if (!caption.empty()) text_centered(true, 17, 265, 487, kWhite, caption);
-    const bool indeterminate = g_task == Task::Setup || g_task == Task::Check || g_task == Task::Diag;
+    const bool updating = update::busy();
+    const bool indeterminate = updating ? update::progress() < 0
+                                        : g_task == Task::Setup || g_task == Task::Check || g_task == Task::Diag;
+    const bool bar = indeterminate || updating || g_task == Task::Build || g_progress > 0.0f;
     if (indeterminate) progress(0, true);
-    else if (g_task == Task::Build || g_progress > 0.0f) progress(g_progress, false);
-    if (indeterminate || (g_task == Task::Build && !g_cancel_at)) {
+    else if (bar) progress(updating ? update::progress() : g_progress, false);
+    if (updating ? update::cancellable() : indeterminate || (g_task == Task::Build && !g_cancel_at)) {
         bool hov = false;
-        if (hit("cancel", 456, 486, 52, 22, true, hov)) cancel_job(false);
+        if (hit("cancel", 456, 486, 52, 22, true, hov)) { if (updating) update::cancel(); else cancel_job(false); }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(g_task == Task::Build ? "Stop the build (your files are put back first)" : "Stop now");
         text(true, 15, 460, 488, hov ? rgba(255, 213, 107) : kGold, "Cancel");
     }
-    if (indeterminate || g_task == Task::Build || g_progress > 0.0f) {
+    if (bar) {
         glint("glint_track", 0, 0);
     } else {
         sprite("idle_track", 18, 507);   // idle: cover the empty track that base.png carries with plain background
