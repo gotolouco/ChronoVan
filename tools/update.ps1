@@ -385,7 +385,7 @@ $held = $null
 $stageRoot = ''
 try {
   if (-not (Test-Path -LiteralPath (Join-Path $Root '.chronovan'))) { throw "not a ChronoVan folder: $Root" }
-  $null = [IO.Directory]::CreateDirectory($Logs)
+  try { $null = [IO.Directory]::CreateDirectory($Logs) } catch { }   # Assert-CanChange names the problem
   if (@(@([bool]$Apply, [bool]$Rollback, [bool]$Repair) | Where-Object { $_ }).Count -ne 1) {
     throw 'use one of -Check, -Apply, -Rollback, -Repair'
   }

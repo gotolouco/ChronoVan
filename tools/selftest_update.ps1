@@ -1,4 +1,4 @@
-# Self-check of tools\update.ps1 on fake installs in %TEMP%: no network, no launcher start, nothing real is touched.
+# Self-check of tools\update.ps1 on fake installs in %TEMP%: no network, no real launcher, nothing real is touched.
 #   powershell -ExecutionPolicy Bypass -File tools\selftest_update.ps1
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -33,11 +33,12 @@ $v2 = @{ 'ChronoVan.exe' = 'exe2'; 'SDL3.dll' = 'dll'; 'tools/update.ps1' = 'u2'
          'overrides/T/pack.toml' = 'pack2'; 'docs/new.md' = 'new'; 'README.md' = 'two'; '.chronovan' = '' }
 $mine = @('tools/nativ/x', 'tools/git/x', 'out/saves/x', 'logs/x', 'pkg/x', 'firmware/x', 'my notes.txt')
 
-function New-Install {
+function New-Install([string]$Binary = '') {
   $script:n++
   $dir = Join-Path $tmp "install$script:n"
   foreach ($k in $v1.Keys) { Put $dir $k $v1[$k] }
   foreach ($k in $mine) { Put $dir $k 'mine' }
+  if ($Binary) { [IO.File]::Copy($Binary, (Join-Path $dir 'ChronoVan.exe'), $true) }
   Write-Manifest $dir 'v1.0' $v1
   return $dir
 }
@@ -54,10 +55,12 @@ function New-Zip([string]$Version, [hashtable]$Files, [scriptblock]$Extra = $nul
   [IO.File]::WriteAllText("$zip.sha256", (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash)
   return $zip
 }
-function Invoke-Updater([string]$Install, [string[]]$More) {
+# -Launch: the updater starts the new ChronoVan.exe and watches it, as it does for the launcher
+function Invoke-Updater([string]$Install, [string[]]$More, [switch]$Launch) {
+  if (-not $Launch) { $More = @('-NoRelaunch') + $More }
   $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try {
-    $script:out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $updater -Root $Install -DataDir "$Install.data" -NoRelaunch @More 2>&1 | Out-String
+    $script:out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $updater -Root $Install -DataDir "$Install.data" @More 2>&1 | Out-String
     return $LASTEXITCODE
   } finally { $ErrorActionPreference = $old }
 }
@@ -65,6 +68,14 @@ function Test-Untouched([string]$Install) {
   foreach ($k in $v1.Keys) { if ((Get-Text $Install $k) -cne $v1[$k]) { return $false } }
   return ((Get-Text $Install 'docs/new.md') -eq $null) -and -not (Test-Path -LiteralPath (Join-Path $Install 'logs\build_stale'))
 }
+# a program that does nothing but end with the code Body returns
+function New-Exe([string]$Name, [string]$Body) {
+  $f = Join-Path $tmp "$Name.exe"
+  Add-Type -OutputAssembly $f -OutputType WindowsApplication -TypeDefinition "public static class P$Name { public static int Main() { $Body } }"
+  return $f
+}
+function Test-SameFile([string]$A, [string]$B) { return (Get-FileHash -LiteralPath $A -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $B -Algorithm SHA256).Hash }
+function New-ExeZip([string]$Binary) { return New-Zip 'v1.1' $v2 { param($d) [IO.File]::Copy($Binary, (Join-Path $d 'ChronoVan.exe'), $true) } }
 function Test-Mine([string]$Install) {
   foreach ($k in $mine) { if ((Get-Text $Install $k) -cne 'mine') { return $false } }
   return $true
@@ -137,6 +148,38 @@ try {
   Check 'build running: refused' ((Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)) -ne 0 -and (Test-Untouched $i))
   Put $i 'logs/build_running' (@{ pid = $PID; started = 1 } | ConvertTo-Json)
   Check 'stale build lock: applied' ((Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)) -eq 0)
+
+  $i = New-Install
+  Remove-Item -LiteralPath (Join-Path $i 'logs') -Recurse -Force
+  $null = & icacls.exe $i /deny '*S-1-1-0:(WD,AD)'
+  try { $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good) } finally { $null = & icacls.exe $i /remove:d '*S-1-1-0' }
+  Check 'folder without write access: named error' ($rc -ne 0 -and $script:out -match 'cannot write in' -and (Test-Untouched $i))
+
+  # the next four start real programs (Windows may show a dialog for the one that is not a program: close it)
+  $okExe = New-Exe 'ok' 'return 0;'
+  $i = New-Install $okExe
+  $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', (New-ExeZip (New-Exe 'fails' 'return 3;'))) -Launch
+  Check 'new exe exits 3: previous back, failure noted' ($rc -ne 0 -and (Test-SameFile (Join-Path $i 'ChronoVan.exe') $okExe) -and (Get-Text $i 'README.md') -eq 'one' -and (Test-Path -LiteralPath (Join-Path $i 'logs\update_failed')))
+
+  $i = New-Install $okExe
+  $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good) -Launch
+  Check 'new exe is not a program: previous back' ($rc -ne 0 -and (Test-SameFile (Join-Path $i 'ChronoVan.exe') $okExe) -and (Get-Text $i 'README.md') -eq 'one')
+
+  $i = New-Install $okExe
+  $other = New-Exe 'good' 'return 0;'
+  $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', (New-ExeZip $other)) -Launch
+  Check 'new exe exits 0: update kept' ($rc -eq 0 -and (Test-SameFile (Join-Path $i 'ChronoVan.exe') $other) -and (Get-Text $i 'README.md') -eq 'two')
+
+  $i = New-Install $okExe
+  $zip = New-ExeZip (New-Exe 'stays' 'System.IO.File.WriteAllText(System.AppDomain.CurrentDomain.BaseDirectory + "started", ""); System.Threading.Thread.Sleep(10000); return 0;')
+  $applying = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$updater`" -Root `"$i`" -DataDir `"$i.data`" -Apply -FromLocalZip `"$zip`""
+  # the new exe says it is up: the first script is now watching it
+  for ($k = 0; $k -lt 120 -and -not (Test-Path -LiteralPath (Join-Path $i 'started')); $k++) { Start-Sleep -Milliseconds 250 }
+  Start-Sleep -Seconds 1
+  $watching = -not $applying.HasExited
+  $rc = Invoke-Updater $i @('-Rollback')
+  $null = $applying.WaitForExit(40000)
+  Check 'rollback while the new exe is watched' ($watching -and $rc -eq 0 -and (Test-SameFile (Join-Path $i 'ChronoVan.exe') $okExe) -and (Get-Text $i 'README.md') -eq 'one')
 } finally {
   if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
