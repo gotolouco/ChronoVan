@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-17._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
+_Last updated: 2026-12-21._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
 ([DECISIONS.md](../DECISIONS.md), indexed in [decisions/INDEX.md](decisions/INDEX.md)).
 
 | | |
@@ -26,6 +26,15 @@ _Last updated: 2026-12-17._ Short dashboard; the details live in [LIMITATIONS.md
 ## Under active investigation
 - Nothing open in rendering. Lamp glow strength may still be slightly off (its F32M input reads zero).
 - Details: [RENDER_NOTES.md](RENDER_NOTES.md).
+- Missed functions: the static analysis can miss a function that the game only calls on some runs. When that happens the
+  game stops with exit code 2 and the log says `the run found a function the analysis missed: 0x... thumb in seeds.txt`.
+  The one known address, `0x8165924c`, is in the pack's `FUNCTION_SEEDS`, so a clean install builds it. A new address
+  is added from a player's log with `tools\seed-check.ps1`; see [LIMITATIONS.md](LIMITATIONS.md#a-function-the-analysis-missed-exit-code-2).
+
+## Install
+- A first install takes much longer than a rebuild: 28 min on the main desktop PC (Ryzen 5 5500 + Radeon RX 7600), 36 min
+  on a laptop whose hardware is not recorded (clean builds); a rebuild on the desktop, about 7 min. The last stage (`build_build`, compiling) is about 20 min of a first install.
+- The ChronoVan folder can be moved after the install (D75); tried on the laptop on 2026-12-21.
 
 ## Not supported
 PSN online features, Cross-Save cloud, AR camera: see [LIMITATIONS.md](LIMITATIONS.md).

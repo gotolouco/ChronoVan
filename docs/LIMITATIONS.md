@@ -16,3 +16,31 @@ decision log ([DECISIONS.md](../DECISIONS.md), index in [decisions/INDEX.md](dec
 | Run-to-run repeatability | Limited | Two identical runs differ even on the fixed clock (D28, D47) | Pixel A/B only works on still scenes |
 | Performance | Works | 30 FPS paced, ~81 FPS unpaced on the dev PC (Ryzen 5 5500 + Radeon RX 7600) | Numbers are not a baseline for other machines |
 | Other regions and versions | Untested | Only PCSA00068 (USA) 1.00 is in `overrides/PCSA00068/pack.toml` | Other dumps may not import or may mis-hook |
+
+## A function the analysis missed (exit code 2)
+
+ChronoVan is built from the game's code ahead of time. The analysis that finds every function can miss one that the game
+calls only in some situations. When the game reaches such a function it stops with exit code 2, and the log (the
+launcher's Log panel, `session.log`) has a line like this:
+
+    the run found a function the analysis missed: 0x8165924c thumb in seeds.txt (re-run analyze, recompile, build)
+
+The fix is to list the address in the pack, in `overrides\PCSA00068\pack.toml`, as one setting: words `address:kind`
+separated by spaces, with no commas.
+
+    FUNCTION_SEEDS = "0x8165924c:thumb"
+
+Then the game is built again. The release zip carries the pack, so players get the fix in the next release.
+The address `0x8165924c` is already in it.
+
+If a player sees this on a new address:
+
+1. The launcher shows the address and a **Copy address** button after the game stops. Send it with a problem report
+   (Diagnostics), or attach the log. The report's template has a field for the line.
+2. A maintainer runs `tools\seed-check.ps1 -Log <the log file>`: it prints the new `FUNCTION_SEEDS` line, and `-Apply`
+   writes it into the pack and checks it.
+3. `tools\check-pack.ps1` must pass before a release. `tools\release.ps1 -Version vX.Y.Z` runs it first, and so does
+   `launcher\build.ps1 -Package`: a pack without a seed stops the release.
+
+A line that ends in a module name instead of `seeds.txt` (for example `libc.txt`) is a seed of a firmware module. Its
+number is an offset in that module, it does not go in the pack, and it belongs to Project Nativ.

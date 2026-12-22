@@ -43,5 +43,9 @@ dialogs and carries on.
 Read `...\recomp\session.log` (or `logs\40_play_manual_<stamp>.log`). A "missed function" line means the analysis
 needs a reseed: run `tools\phase2_reseed.ps1`.
 
+If the game closes with exit code 2 and the launcher shows an address, it reached code the build does not have: press
+**Copy address** and send it with a problem report. How it is fixed:
+[LIMITATIONS.md](LIMITATIONS.md#a-function-the-analysis-missed-exit-code-2).
+
 ### Can I run the job runner and play at the same time?
 No. One `game_host.exe` at a time; stop `tools\runner.ps1` (Ctrl+C or create `jobs\STOP`) first.
