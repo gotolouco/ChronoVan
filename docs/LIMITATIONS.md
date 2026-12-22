@@ -17,6 +17,17 @@ decision log ([DECISIONS.md](../DECISIONS.md), index in [decisions/INDEX.md](dec
 | Performance | Works | 30 FPS paced, ~81 FPS unpaced on the dev PC (Ryzen 5 5500 + Radeon RX 7600) | Numbers are not a baseline for other machines |
 | Other regions and versions | Untested | Only PCSA00068 (USA) 1.00 is in `overrides/PCSA00068/pack.toml` | Other dumps may not import or may mis-hook |
 
+## The updater (beta)
+
+- It updates only releases that carry a `manifest.json` (v0.3.1 and later), so v0.3 and older are updated by hand.
+- A release that needs another Project Nativ (`Commit` or `NativRelease` in `tools\nativ.lock` changed) is refused:
+  download it and extract it into a new folder.
+- A folder you cannot write to (Program Files, a read-only drive) is refused. So is a Git checkout: use `git`.
+- Files you changed that the release also ships are replaced. **Roll back** keeps only the one previous version.
+- Power lost in the short moment when `ChronoVan.exe` is renamed can leave the folder without it. Then run, in that
+  folder, `powershell -ExecutionPolicy Bypass -File tools\update.ps1 -Rollback`, or extract the release over it.
+- `logs\update.log` says what the updater did. `-Force` lets it run on a Git checkout and **overwrites your work**.
+
 ## A function the analysis missed (exit code 2)
 
 ChronoVan is built from the game's code ahead of time. The analysis that finds every function can miss one that the game

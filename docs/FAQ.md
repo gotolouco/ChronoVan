@@ -39,6 +39,12 @@ dialogs and carries on.
 - Light glow around lamps and windows may be slightly off in strength (its F32M input reads zero).
 - Two identical runs are not pixel-identical even on the fixed clock, so tiny shimmer between runs is not a bug.
 
+### How do I update ChronoVan?
+From v0.3.1 on, the launcher shows **Update to vX (beta)** when there is a newer release. It downloads the release,
+checks its SHA-256, replaces its own files and starts again. Your saves, builds, logs and chosen files stay. If the
+update changed the game's patches, **Play** stays off until you press **Rebuild**. Settings has **Roll back to vX**.
+From v0.3 or older, download the new zip once by hand. More: [LIMITATIONS.md](LIMITATIONS.md#the-updater-beta).
+
 ### The game window closed by itself.
 Read `...\recomp\session.log` (or `logs\40_play_manual_<stamp>.log`). A "missed function" line means the analysis
 needs a reseed: run `tools\phase2_reseed.ps1`.

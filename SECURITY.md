@@ -14,8 +14,9 @@ can; fixes are released as a normal commit with credit, unless you ask otherwise
 
 ## What the launcher downloads and runs
 The launcher has no network code of its own: it opens links in your browser and starts PowerShell scripts from this
-folder, hidden. Pressing **Build** runs `tools/setup.ps1` when Project Nativ is not installed yet. That script is the only
-thing that downloads anything, only after a window has told the player what and how much (about 300 MB) and the player said Install, and only these three items:
+folder, hidden. Two scripts download: the updater, described below, and `tools/setup.ps1`, which **Build** runs when
+Project Nativ is not installed yet. Setup downloads only after a window has told the player what and how much (about
+300 MB) and the player said Install, and only these three items:
 
 | What | From | Goes to |
 | --- | --- | --- |
@@ -40,6 +41,27 @@ thing that downloads anything, only after a window has told the player what and 
 
 To check a pin yourself, compare the hashes in `tools/nativ.lock` with the release page of each project before you run
 Build.
+
+## The updater (beta)
+`tools/update.ps1` is the only thing that replaces ChronoVan's own files, **including `ChronoVan.exe` and `SDL3.dll`**.
+
+- **What it asks for, and when.** At most once every 6 hours, when the launcher starts, it asks the GitHub API for the
+  tag of the latest release of `gotolouco/ChronoVan`. Nothing is sent besides the request itself. Settings > **Check for
+  new versions** turns this off.
+- **Nothing is downloaded without a click** on **Update to vX (beta)**.
+- **Digest.** The download is compared with the SHA-256 that GitHub publishes for that release asset. No digest, or a
+  different one, and nothing is installed. The zip's `manifest.json` then names every file and its SHA-256, and only
+  those paths are written. It may not name `out/`, `logs/`, `pkg/`, `firmware/`, `jobs/`, `.git/`, `tools/git/` or
+  `tools/nativ/`.
+- **What the digest does not cover.** The digest and the zip come from the same place. It catches a damaged or swapped
+  download, **not a compromised GitHub account**: whoever can publish a release can publish a matching digest, and the
+  updater runs that code as you. The builds are not signed. If that risk is too much, turn the check off and download
+  releases by hand.
+- **Unsigned programs.** Microsoft Defender or SmartScreen may warn about or quarantine a new `ChronoVan.exe`. If the new
+  version does not start, restore it from Defender's history only if its SHA-256 matches the release page, or use
+  **Roll back**.
+- **A local zip** (Settings > **Update from a zip**) is checked against the `.sha256` file beside it. That proves the
+  zip was not damaged, not who made it.
 
 ## Game files are never accepted
 ChronoVan does not distribute the game and does not accept any of its files. **Do not attach or link** to issues,

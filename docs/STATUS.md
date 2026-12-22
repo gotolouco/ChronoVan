@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-21._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
+_Last updated: 2026-12-22._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
 ([DECISIONS.md](../DECISIONS.md), indexed in [decisions/INDEX.md](decisions/INDEX.md)).
 
 | | |
@@ -35,6 +35,8 @@ _Last updated: 2026-12-21._ Short dashboard; the details live in [LIMITATIONS.md
 - A first install takes much longer than a rebuild: 28 min on the main desktop PC (Ryzen 5 5500 + Radeon RX 7600), 36 min
   on a laptop whose hardware is not recorded (clean builds); a rebuild on the desktop, about 7 min. The last stage (`build_build`, compiling) is about 20 min of a first install.
 - The ChronoVan folder can be moved after the install (D75); tried on the laptop on 2026-12-21.
+- The launcher updates itself (beta, D76, `tools\update.ps1`). On Windows the selftest passed and the launcher compiled
+  (2026-12-22); a real download and a swap started from the launcher are still open.
 
 ## Not supported
 PSN online features, Cross-Save cloud, AR camera: see [LIMITATIONS.md](LIMITATIONS.md).
