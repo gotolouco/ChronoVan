@@ -31,10 +31,11 @@ namespace {
 enum class Task { None, Setup, Check, Build, Play, Diag };
 enum class Panel { None, Log, Settings, Controls };
 
-// build.ps1 stages as logged in logs\20_stage_times.tsv, weighted by measured seconds (2026-12-17 run)
+// build.ps1 stages as logged in logs\20_stage_times.tsv, weighted by the seconds of a first install (clean builds of 1689 s
+// and 2144 s). A rebuild reuses compiled objects, so its last stage takes seconds and the bar jumps to the end.
 struct Stage { const char *name; const char *label; float seconds; };
-const Stage kStages[] = {{"build_firmware", "preparing", 10}, {"build_add", "unpacking your game", 29}, {"build_import", "reading the game", 1},
-                         {"build_analyze", "analysing the game", 126}, {"build_recompile", "converting the game", 237}, {"build_build", "finishing", 9}};
+const Stage kStages[] = {{"build_firmware", "preparing", 20}, {"build_add", "unpacking your game", 115}, {"build_import", "reading the game", 1},
+                         {"build_analyze", "analysing the game", 218}, {"build_recompile", "converting the game", 320}, {"build_build", "compiling the game", 1244}};
 const char *kReleases = "https://github.com/gotolouco/ChronoVan/releases";
 const char *kHowToPlay = "https://github.com/gotolouco/ChronoVan#how-to-play";
 // Sony's own page for the PS Vita system software (version 3.74, the one tools\nativ.lock expects); it offers PSVUPDAT.PUP
@@ -316,6 +317,13 @@ void begin_setup() {
     run(Task::Setup, "setup.ps1", {}, "Installing what the game needs first (about 300 MB to download, once)...");
 }
 
+// share of the bar (0..0.97; the last 3 %: publishing the build to the out folder) with `done` seconds of stages finished and
+// the stage of `now` seconds running for t seconds: it creeps towards that stage's end and does not pass it
+float build_fraction(float done, float now, float total, float t) {
+    const float inside = now > 0 && t > 0 ? now * (1.0f - std::exp(-2.0f * t / now)) : 0.0f;
+    return total > 0 ? 0.97f * (done + inside) / total : 0.0f;
+}
+
 // progress from the stage lines build.ps1 appended since the build started
 void poll_stages() {
     size_t size = 0;
@@ -325,15 +333,21 @@ void poll_stages() {
     SDL_free(data);
     if (g_stage_offset > text.size()) g_stage_offset = 0;
     std::string fresh = text.substr(g_stage_offset);
-    float total = 0, done = 0;
+    float total = 0, done = 0, now = 0;
     g_stage_now = "";
     g_stage_idx = 0;
     for (const Stage &s : kStages) {
         total += s.seconds;
         if (fresh.find(std::string(s.name) + "\t") != std::string::npos) done += s.seconds;
-        else if (!*g_stage_now) { g_stage_now = s.label; g_stage_idx = (int)(&s - kStages) + 1; }
+        else if (!*g_stage_now) { g_stage_now = s.label; g_stage_idx = (int)(&s - kStages) + 1; now = s.seconds; }
     }
-    g_progress = total > 0 ? 0.97f * done / total : 0.0f;   // the last 3 %: publishing the build to the out folder
+    // the running stage started when the file was last written (the one before it ended): right after Attach too
+    float t = 0;
+    SDL_PathInfo info;
+    SDL_Time clock;
+    if (done > 0 && SDL_GetPathInfo(g_stage_log.c_str(), &info) && SDL_GetCurrentTime(&clock))
+        t = (float)((clock - info.modify_time) / 1e9);
+    g_progress = build_fraction(done, now, total, t);
 }
 
 // The game's log has "the run found a function the analysis missed: 0x8165924c thumb in seeds.txt (...)" when it stopped at code
@@ -390,7 +404,7 @@ void on_job_finished() {
         g_stage_log = g_project.path(std::string("logs") + kSep + "20_stage_times.tsv");
         g_stage_offset = file_size(g_stage_log);
         run(Task::Build, "build.ps1", build_args(false),
-            ("Building " + play_build() + ": about 7 to 9 minutes. You can keep using your PC.").c_str());
+            ("Building " + play_build() + ": about 30 to 40 minutes the first time.").c_str());
         break;
     case Task::Build:
         if (code == 0) { g_progress = 1.0f; g_stage_now = "done"; g_status = "Build finished. Press Play."; g_confetti = true; }
@@ -1103,7 +1117,7 @@ void setup_popup() {
     ImGui::TextWrapped("Missing: %s. Build installs it once, from GitHub: about 300 MB in all. That is the Project Nativ "
                        "toolchain and Python (about 245 MB), its source, and a portable Git (about 53 MB) if Git is not "
                        "installed. Everything goes into the tools folder of this project, and nothing needs administrator "
-                       "rights. The build follows and takes about 7 to 9 minutes.", g_setup_missing.c_str());
+                       "rights. The build follows and takes about 30 to 40 minutes, more on a slower PC.", g_setup_missing.c_str());
     ImGui::Spacing();
     const bool install = ImGui::Button("Install and build");
     ImGui::SameLine();
