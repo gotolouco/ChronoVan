@@ -84,7 +84,7 @@ play: nothing is emulated while you play. It runs at 30 FPS, with sound, saves a
 The ChronoVan Launcher does everything from one window, without a command prompt:
 
 1. Extract the zip anywhere and open `ChronoVan.exe`.
-2. **Install**: pick your three files once. The launcher checks them, then builds the game (about 7 to 9 minutes).
+2. **Install**: pick your three files once. The launcher checks them, then builds the game (about 30 to 40 minutes the first time on our test PCs; a laptop on battery or a PC short of memory takes longer, see [How long the install takes](docs/player-guide.md#how-long-the-install-takes)).
    The first time it also downloads what the build needs (about 300 MB: portable Git, Project Nativ and its
    toolchain); it asks before it does.
 3. **Play**.
@@ -131,7 +131,7 @@ F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game; the launcher does not l
 - Lamp glow may look slightly weaker than on the Vita.
 - PSN online features, Cross-Save and the AR camera are not supported; the game shows its own offline messages.
 
-More: [docs/LIMITATIONS.md](docs/LIMITATIONS.md) · [docs/FAQ.md](docs/FAQ.md). Found a bug? Open an issue with the
+More: [docs/LIMITATIONS.md](docs/LIMITATIONS.md) · [docs/FAQ.md](docs/FAQ.md) · [docs/ROADMAP.md](docs/ROADMAP.md). Found a bug? Open an issue with the
 *Bug report* template.
 
 ---

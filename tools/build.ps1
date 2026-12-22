@@ -64,11 +64,13 @@ $lockCommit = (ConvertFrom-StringData (Get-Content (Join-Path $root 'tools\nativ
 function Restore-Nativ {
   if (-not (Test-Path -LiteralPath $pending)) { return }   # nothing to do: a second run is harmless
   $m = Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json
+  # not $m.saved, an absolute path: the ChronoVan folder may have been moved since that build
+  $savedDir = Join-Path $script:P.LogDir "build_saved\$($m.stamp)"
   if ($m.commit -ne $lockCommit) {
-    throw "$pending was written for Nativ $($m.commit), but tools\nativ.lock requires ${lockCommit}: put tools\nativ back by hand from $($m.saved), then delete $pending"
+    throw "$pending was written for Nativ $($m.commit), but tools\nativ.lock requires ${lockCommit}: put tools\nativ back by hand from $savedDir, then delete $pending"
   }
   foreach ($f in @($m.present)) {
-    $sv = Join-Path $m.saved $f
+    $sv = Join-Path $savedDir $f
     if (-not (Test-Path -LiteralPath $sv)) { throw "saved copy missing: $sv ($pending kept)" }
     $wt = Join-Path $script:P.NativPath $f
     Copy-Item -LiteralPath $sv $wt -Force
@@ -79,7 +81,7 @@ function Restore-Nativ {
     if (Test-Path -LiteralPath $wt) { Remove-Item -LiteralPath $wt -Force }
   }
   Remove-Item -LiteralPath $pending -Force
-  try { Remove-Item -LiteralPath $m.saved -Recurse -Force } catch { Write-Warning "could not delete $($m.saved): $_" }
+  try { Remove-Item -LiteralPath $savedDir -Recurse -Force } catch { Write-Warning "could not delete ${savedDir}: $_" }
   Write-Host "your working files in $($script:P.NativPath) are back"
 }
 if (Test-Path -LiteralPath $pending) {
@@ -243,6 +245,11 @@ $built | ForEach-Object { Copy-Item -LiteralPath $_.FullName $dest -Force }
 $hash = (Get-FileHash (Join-Path $dest 'game_host.exe') -Algorithm SHA256).Hash
 Write-Host "build in $dest ($($built.Count) files)"
 Write-Host "SHA-256 $hash"
+# an update that changed overrides\ or patches\ left logs\build_stale: a new play build clears it
+if ((Get-Build "${title}_$Set").status -eq 'play') {
+  $staleMark = Join-Path $script:P.LogDir 'build_stale'
+  if (Test-Path -LiteralPath $staleMark) { Remove-Item -LiteralPath $staleMark -Force }
+}
 
 } finally {
   if ($lockOurs -and (Test-Path -LiteralPath $running)) { Remove-Item -LiteralPath $running -Force }

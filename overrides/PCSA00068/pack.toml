@@ -8,3 +8,5 @@ MODULES = "libc libgxm_es4 libgpu_es4 libfios2 libsmart"
 [versions."1.00"]
 sha256 = "bfe73ae5cbe442a65cbb79832526f8d0a1dd6d757bd3bbd1939cd4106035c3b7"
 status = "supported"
+# a function the static analysis misses; found on a run (DECISIONS D20), so a clean install needs it from its first build
+FUNCTION_SEEDS = "0x8165924c:thumb"

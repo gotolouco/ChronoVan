@@ -34,3 +34,10 @@ body:
       label: Relevant session.log lines
     validations:
       required: true
+  - type: input
+    id: missed
+    attributes:
+      label: Missed function (only if the game closed with exit code 2)
+      description: "The address the launcher showed, or the log line 'the run found a function the analysis missed: ...'"
+    validations:
+      required: false

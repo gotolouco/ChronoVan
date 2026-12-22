@@ -4,6 +4,20 @@
 - One instance at a time: close `tools\runner.ps1` first (Ctrl+C, or create `jobs\STOP`).
 - The game opens in a window, on the current play build (Play in the launcher, or `tools\phase2_play_manual.ps1`).
 
+## How long the install takes
+The launcher says "about 30 to 40 minutes" for the first install. It was measured at 28 minutes on a desktop PC and 36 minutes on a laptop, so treat it as a guide, not a promise. A rebuild reuses earlier work and is usually much faster (about 7 minutes on the desktop PC). The install is heavy work for your processor and memory, so a few things change the time:
+
+- **Power mode (laptops).** Plug the laptop in and pick a performance power mode. On battery, or in a battery-saver mode, the processor is slowed down on purpose and the install takes noticeably longer.
+- **Memory (RAM).** If your PC is short of free memory, Windows moves data to the disk, which is much slower. Close browsers, games and other big programs while the install runs. The project has not measured a minimum amount of RAM.
+- **Other programs.** You can keep using your PC, but anything heavy running at the same time makes the install slower.
+
+The progress bar is based on the same two installs. The longest step is the last one, "compiling the game": about 20 minutes on the desktop PC. On a slower PC the bar slows down near the end of a step. Look at the CPU use in Task Manager before you cancel: if it is busy, the install is still working.
+
+## Updates and antivirus warnings
+The launcher is not signed, so Microsoft Defender or SmartScreen may warn about it or quarantine `ChronoVan.exe`. Download it only from the [releases page](https://github.com/gotolouco/ChronoVan/releases), which lists two SHA-256 values: check the zip's after downloading, and `ChronoVan.exe`'s before you restore a quarantined one.
+
+From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** when it appears, then confirm. **Settings** has **Roll back to vX**, **Update from a zip** and a switch for the check. If the update changed the game's patches, Play waits until you press **Rebuild**. v0.3 and older are updated by hand: extract the new zip over your folder.
+
 ## Keyboard and mouse
 | Action | Key |
 |---|---|

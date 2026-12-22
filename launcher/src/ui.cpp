@@ -13,6 +13,7 @@
 #include "input_profiles.h"
 #include "project.h"
 #include "texture.h"
+#include "update.h"
 
 #include <SDL3/SDL.h>
 #include "imgui.h"
@@ -31,10 +32,11 @@ namespace {
 enum class Task { None, Setup, Check, Build, Play, Diag };
 enum class Panel { None, Log, Settings, Controls };
 
-// build.ps1 stages as logged in logs\20_stage_times.tsv, weighted by measured seconds (2026-12-17 run)
+// build.ps1 stages as logged in logs\20_stage_times.tsv, weighted by the seconds of a first install (clean builds of 1689 s
+// and 2144 s). A rebuild reuses compiled objects, so its last stage takes seconds and the bar jumps to the end.
 struct Stage { const char *name; const char *label; float seconds; };
-const Stage kStages[] = {{"build_firmware", "preparing", 10}, {"build_add", "unpacking your game", 29}, {"build_import", "reading the game", 1},
-                         {"build_analyze", "analysing the game", 126}, {"build_recompile", "converting the game", 237}, {"build_build", "finishing", 9}};
+const Stage kStages[] = {{"build_firmware", "preparing", 20}, {"build_add", "unpacking your game", 115}, {"build_import", "reading the game", 1},
+                         {"build_analyze", "analysing the game", 218}, {"build_recompile", "converting the game", 320}, {"build_build", "compiling the game", 1244}};
 const char *kReleases = "https://github.com/gotolouco/ChronoVan/releases";
 const char *kHowToPlay = "https://github.com/gotolouco/ChronoVan#how-to-play";
 // Sony's own page for the PS Vita system software (version 3.74, the one tools\nativ.lock expects); it offers PSVUPDAT.PUP
@@ -81,9 +83,12 @@ std::string g_setup_missing;    // what nativ_ready said is missing, for that qu
 bool g_quit_ok = false;         // the player confirmed: the next close request quits
 bool g_ask_failed = false;      // show the Retry / Copy diagnostics choice after a failed setup, check or build
 bool g_diag_copy = false;       // the problem report was asked from that choice: its ZIP path goes to the clipboard
+std::string g_missing_word;     // the game stopped at code the build lacks: its pack seed ("0x8165924c:thumb"), for Copy address
 std::string g_ctl_sel = "keyboard";   // Controls: the profile shown
 bool g_ask_reset = false;       // show "Reset to the standard layout?"
 std::string g_reset_id;         // what it resets: one profile's id, or "" for all of them
+bool g_ask_update = false;      // show "Replace ChronoVan?" before an update or a roll back
+bool g_update_back = false;     // it asks about the roll back
 struct BuildLock { unsigned long pid = 0; long long started = 0; size_t stages_offset = 0; } g_lock;
 std::string g_logpath;          // logs\launcher\<stamp>.log: every log line of this launcher session
 Uint64 g_next_poll = 0;
@@ -104,6 +109,8 @@ bool g_confetti = false;    // install finished: burst on the next frame
 
 // facts for the info panel, read again after every job and settings change
 struct Info { std::string version, built, last_played, saves; } g_info;
+// build_installed and nativ_ready look at the disk: asked once a second, not every frame (#11); refresh_info() asks again
+struct Disk { bool installed = false, nativ = false; std::string missing; Uint64 next = 0; } g_disk;
 ImFont *g_font = nullptr, *g_font_bold = nullptr;
 
 std::mutex g_pick_mu;           // SDL may call the file dialog callback on another thread
@@ -112,6 +119,7 @@ std::string g_pick_result;
 bool g_pick_done = false;
 std::string g_save_path;        // Log > Save as: chosen file (written on the main thread)
 std::string g_save_text;        // the log as it was when Save as was pressed
+std::string g_update_zip;       // Settings > Update from a zip: the chosen file
 
 // one input file's state, checked again when its path changes and once a second (it can be moved or replaced)
 struct Field { std::string path, name, size, reason; bool ok = false; Uint64 next = 0; };
@@ -182,6 +190,16 @@ void refresh_info() {
     newest(g_project.save_dir(), "data*.bin", &slots);
     i.saves = slots ? std::to_string(slots) + (slots == 1 ? " slot" : " slots") : "none yet";
     g_info = i;
+    g_disk.next = 0;
+}
+
+const Disk &disk() {
+    if (SDL_GetTicks() >= g_disk.next) {
+        g_disk.installed = g_project.build_installed(play_build());
+        g_disk.nativ = g_project.nativ_ready(g_disk.missing);
+        g_disk.next = SDL_GetTicks() + 1000;
+    }
+    return g_disk;
 }
 
 bool run(Task task, const std::string &script, const std::vector<std::string> &args, const char *status) {
@@ -315,6 +333,13 @@ void begin_setup() {
     run(Task::Setup, "setup.ps1", {}, "Installing what the game needs first (about 300 MB to download, once)...");
 }
 
+// share of the bar (0..0.97; the last 3 %: publishing the build to the out folder) with `done` seconds of stages finished and
+// the stage of `now` seconds running for t seconds: it creeps towards that stage's end and does not pass it
+float build_fraction(float done, float now, float total, float t) {
+    const float inside = now > 0 && t > 0 ? now * (1.0f - std::exp(-2.0f * t / now)) : 0.0f;
+    return total > 0 ? 0.97f * (done + inside) / total : 0.0f;
+}
+
 // progress from the stage lines build.ps1 appended since the build started
 void poll_stages() {
     size_t size = 0;
@@ -324,15 +349,47 @@ void poll_stages() {
     SDL_free(data);
     if (g_stage_offset > text.size()) g_stage_offset = 0;
     std::string fresh = text.substr(g_stage_offset);
-    float total = 0, done = 0;
+    float total = 0, done = 0, now = 0;
     g_stage_now = "";
     g_stage_idx = 0;
     for (const Stage &s : kStages) {
         total += s.seconds;
         if (fresh.find(std::string(s.name) + "\t") != std::string::npos) done += s.seconds;
-        else if (!*g_stage_now) { g_stage_now = s.label; g_stage_idx = (int)(&s - kStages) + 1; }
+        else if (!*g_stage_now) { g_stage_now = s.label; g_stage_idx = (int)(&s - kStages) + 1; now = s.seconds; }
     }
-    g_progress = total > 0 ? 0.97f * done / total : 0.0f;   // the last 3 %: publishing the build to the out folder
+    // the running stage started when the file was last written (the one before it ended): right after Attach too
+    float t = 0;
+    SDL_PathInfo info;
+    SDL_Time clock;
+    if (done > 0 && SDL_GetPathInfo(g_stage_log.c_str(), &info) && SDL_GetCurrentTime(&clock))
+        t = (float)((clock - info.modify_time) / 1e9);
+    g_progress = build_fraction(done, now, total, t);
+}
+
+// The game's log has "the run found a function the analysis missed: 0x8165924c thumb in seeds.txt (...)" when it stopped at code
+// the build lacks. Returns that seed as the pack writes it ("0x8165924c:thumb"), or "" (no such line in this run, or the
+// line is for a firmware module: its number is an offset, not for the pack). Only this run: back to its "> script" line.
+std::string missed_function() {
+    const std::string key = "the analysis missed: ";
+    for (size_t i = g_log.size(); i-- > 0;) {
+        const std::string &l = g_log[i];
+        if (l.rfind("> phase2_play_manual.ps1", 0) == 0) break;
+        const size_t p = l.find(key);
+        if (p == std::string::npos) continue;
+        const std::string rest = l.substr(p + key.size());   // "0x8165924c thumb in seeds.txt (re-run analyze ...)"
+        const size_t a = rest.find(' ');
+        const size_t b = a == std::string::npos ? a : rest.find(' ', a + 1);
+        if (b == std::string::npos || rest.compare(b, 13, " in seeds.txt") != 0) return "";
+        const std::string addr = rest.substr(0, a), kind = rest.substr(a + 1, b - a - 1);
+        if (addr.size() < 3 || addr.compare(0, 2, "0x") != 0 || kind.empty()) return "";
+        for (size_t k = 2; k < addr.size(); k++) {
+            const char c = addr[k];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return "";
+        }
+        for (char c : kind) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return "";
+        return addr + ":" + kind;
+    }
+    return "";
 }
 
 void on_job_finished() {
@@ -341,6 +398,7 @@ void on_job_finished() {
     Task task = g_task;
     g_task = Task::None;
     log_line("< exit code " + std::to_string(code));
+    if (task != Task::Play) g_missing_word.clear();   // the Copy address button belongs to a game that stopped, not to a later failure
     if (task == Task::Build && g_cancel_at) {   // the cancelled build stopped by itself (build.ps1's finally block ran)
         g_cancel_at = 0;
         reset_progress();
@@ -362,7 +420,7 @@ void on_job_finished() {
         g_stage_log = g_project.path(std::string("logs") + kSep + "20_stage_times.tsv");
         g_stage_offset = file_size(g_stage_log);
         run(Task::Build, "build.ps1", build_args(false),
-            ("Building " + play_build() + ": about 7 to 9 minutes. You can keep using your PC.").c_str());
+            ("Building " + play_build() + ": about 30 to 40 minutes the first time.").c_str());
         break;
     case Task::Build:
         if (code == 0) { g_progress = 1.0f; g_stage_now = "done"; g_status = "Build finished. Press Play."; g_confetti = true; }
@@ -370,6 +428,19 @@ void on_job_finished() {
         break;
     case Task::Play:
         g_status = code == 0 ? "Game closed." : "The game closed unexpectedly. If it happens again, send a problem report (Diagnostics).";
+        {   // the reader thread can queue its last lines after this frame's take_lines: the game's last words come first
+            std::vector<std::string> rest;
+            g_job.take_lines(rest);
+            for (const std::string &l : rest) log_line(l);
+        }
+        g_missing_word.clear();
+        if (code != 0) g_missing_word = missed_function();
+        if (!g_missing_word.empty()) {
+            g_status = "The game stopped at code this build does not have (" + g_missing_word.substr(0, g_missing_word.find(':')) +
+                       "). Press Copy address and send it with a problem report (Diagnostics): it has to be added to the game's pack.";
+            log_line("--- missing function " + g_missing_word + " (pack setting FUNCTION_SEEDS; see docs/STATUS.md)");
+            g_ask_failed = true;
+        }
         if (g_settings.minimize_on_play) { SDL_RestoreWindow(g_window); SDL_RaiseWindow(g_window); }
         break;
     case Task::Diag:
@@ -693,6 +764,22 @@ bool small_button(const char *id, float sx, float sy, const char *icon, const ch
     return pressed;
 }
 
+// "Update to vX" with its beta badge, between the small buttons and the progress caption
+void update_offer(const std::string &tag) {
+    const std::string label = "Update to " + tag;
+    const float tw = font(true)->CalcTextSizeA(S(15), FLT_MAX, 0.0f, label.c_str()).x / g_u;
+    const float bw = font(true)->CalcTextSizeA(S(11), FLT_MAX, 0.0f, "BETA").x / g_u + 10;
+    const float w = tw + bw + 30, x = 265 - w * 0.5f, y = 454;
+    bool hov = false;
+    if (hit("##update", x, y, w, 24, true, hov)) { g_ask_update = true; g_update_back = false; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Downloads the release, checks its SHA-256, replaces ChronoVan and restarts it");
+    g_dl->AddRectFilled(P(x, y), P(x + w, y + 24), hov ? IM_COL32(32, 48, 84, 255) : IM_COL32(23, 34, 59, 255), S(5));
+    g_dl->AddRect(P(x, y), P(x + w, y + 24), hov ? IM_COL32(255, 213, 107, 255) : kGold, S(5), 0, S(1.5f));
+    text(true, 15, x + 10, y + 3, kCream, label);
+    g_dl->AddRectFilled(P(x + w - bw - 8, y + 5), P(x + w - 8, y + 19), kAmber, S(3));
+    text(true, 11, x + w - bw - 3, y + 6, IM_COL32(20, 14, 26, 255), "BETA");
+}
+
 void firmware_link(bool busy) {
     if (g_fields[2].ok) return;
     bool hov = false;
@@ -835,6 +922,21 @@ void settings_panel() {
     if (ImGui::Button("Get firmware (PlayStation)")) SDL_OpenURL(kFirmwarePage);
     ImGui::SameLine();
     if (ImGui::Button("Setup guide")) SDL_OpenURL(file_url(g_project.path(std::string("docs") + kSep + "BUILDING.md")).c_str());
+    ImGui::Spacing();
+    ImGui::TextColored(gold, "Updates (beta)");
+    changed |= ImGui::Checkbox("Check for new versions", &g_settings.check_updates);
+    ImGui::BeginDisabled(g_task != Task::None || update::busy());
+    if (ImGui::Button("Update from a zip...")) {
+        static const SDL_DialogFileFilter zip_f[] = {{"Release zip", "zip"}, {"All files", "*"}};
+        pick_file(&g_update_zip, zip_f, 2);
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A ChronoVan release zip with its .sha256 file beside it");
+    const std::string back = update::rollback_to();
+    if (!back.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button(("Roll back to " + back).c_str())) { g_ask_update = true; g_update_back = true; }
+    }
+    ImGui::EndDisabled();
     ImGui::Spacing();
     ImGui::TextColored(gold, "About");
     ImGui::Text("ChronoVan %s", g_info.version.empty() ? "" : g_info.version.c_str());
@@ -1007,7 +1109,8 @@ void info_panel() {
          (g_info.version.empty() ? "" : "  |  ChronoVan " + g_info.version));
     g_dl->AddLine(P(x + 18, y + 72), P(x + w - 18, y + 72), rgba(232, 176, 58, 90), S(1));
     float r = y + 86;
-    info_row(r, "Status", g_project.build_installed(play_build()) ? "Ready to play" : "Not built yet"); r += 26;
+    info_row(r, "Status", !disk().installed ? "Not built yet" : update::stale() ? "Rebuild needed" : "Ready to play");
+    r += 26;
     info_row(r, "Build", play_build()); r += 26;
     info_row(r, "Built", g_info.built); r += 26;
     info_row(r, "Last played", g_info.last_played); r += 26;
@@ -1062,12 +1165,31 @@ void setup_popup() {
     ImGui::TextWrapped("Missing: %s. Build installs it once, from GitHub: about 300 MB in all. That is the Project Nativ "
                        "toolchain and Python (about 245 MB), its source, and a portable Git (about 53 MB) if Git is not "
                        "installed. Everything goes into the tools folder of this project, and nothing needs administrator "
-                       "rights. The build follows and takes about 7 to 9 minutes.", g_setup_missing.c_str());
+                       "rights. The build follows and takes about 30 to 40 minutes, more on a slower PC.", g_setup_missing.c_str());
     ImGui::Spacing();
     const bool install = ImGui::Button("Install and build");
     ImGui::SameLine();
     if (ImGui::Button("Not now")) { ImGui::CloseCurrentPopup(); g_status = "Nothing was downloaded."; }
     if (install && g_task == Task::None) { ImGui::CloseCurrentPopup(); begin_setup(); }
+    ImGui::PopFont();
+    ImGui::EndPopup();
+}
+
+// one stray click must not be enough for the launcher to replace itself and restart
+void update_popup() {
+    if (g_ask_update) { ImGui::OpenPopup("Replace ChronoVan?"); g_ask_update = false; }
+    if (!begin_modal("Replace ChronoVan?")) return;
+    ImGui::PushFont(font(false), S(15));
+    const std::string to = g_update_back ? update::rollback_to() : update::offer();
+    ImGui::TextWrapped("%s %s? ChronoVan restarts. Your saves and game files stay.", g_update_back ? "Roll back to" : "Update to", to.c_str());
+    ImGui::Spacing();
+    const bool yes = ImGui::Button(g_update_back ? "Roll back" : "Update");
+    ImGui::SameLine();
+    if (ImGui::Button("Not now")) ImGui::CloseCurrentPopup();
+    if (yes && g_task == Task::None && !update::busy()) {
+        ImGui::CloseCurrentPopup();
+        if (g_update_back) update::rollback(); else update::apply();
+    }
     ImGui::PopFont();
     ImGui::EndPopup();
 }
@@ -1139,6 +1261,11 @@ void failed_popup() {
     ImGui::SameLine();
     const bool copy = ImGui::Button("Copy diagnostics");
     ImGui::SameLine();
+    if (!g_missing_word.empty()) {
+        if (ImGui::Button("Copy address")) SDL_SetClipboardText(g_missing_word.c_str());
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts %s on the clipboard: send it with the problem report", g_missing_word.c_str());
+        ImGui::SameLine();
+    }
     if (ImGui::Button("Close")) ImGui::CloseCurrentPopup();
     if (copy && ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the problem report and puts its ZIP path on the clipboard");
     if ((retry || copy) && g_task == Task::None) {
@@ -1252,6 +1379,9 @@ bool app_init(SDL_Window *window, SDL_GPUDevice *gpu) {
     refresh_info();
     g_ask_running = running_build(g_lock);
     g_status = g_project.build_installed(play_build()) ? "Ready. Press Play." : "Pick your files, then Build.";
+    update::init(g_project.root, g_settings, g_info.version, log_line);
+    if (update::stale() && g_project.build_installed(play_build()))
+        g_status = "The update changed the game's patches: press Rebuild first.";
     return true;
 }
 
@@ -1275,12 +1405,14 @@ int app_hit_test(int x, int y, int w, int h) {
 
 // the window was asked to close: false keeps it open (a build is running and the player has not confirmed yet)
 bool app_quit_requested() {
+    if (update::writing()) { g_status = "Installing the update: close the window when it is done."; return false; }
     if (g_task == Task::Build && !g_cancel_at && !g_quit_ok) { g_ask_quit = true; return false; }
     return true;
 }
 
 void app_shutdown() {
     input::shutdown();
+    update::shutdown();
     if (g_task == Task::Play) g_job.release();   // closing the launcher does not close the game
     else {
         // a running build gets the same chance as Cancel to put the tools\nativ files back before it is ended
@@ -1313,6 +1445,11 @@ void app_frame() {
             g_save_text.clear();
         }
     }
+    if (!g_update_zip.empty()) { update::apply_zip(g_update_zip); g_update_zip.clear(); }
+    bool update_failed = false;
+    const std::string update_news = update::take_message(update_failed);
+    if (!update_news.empty()) g_status = update_news;
+    if (update_failed) g_panel = Panel::Log;
     // job output and state
     std::vector<std::string> lines;
     g_job.take_lines(lines);
@@ -1373,18 +1510,20 @@ void app_frame() {
         return;
     }
 
-    const bool busy = g_task != Task::None;
-    const bool installed = g_project.build_installed(play_build());
-    std::string missing;
-    const bool nativ_ok = g_project.nativ_ready(missing);
+    const bool busy = g_task != Task::None || update::busy();
+    const bool installed = disk().installed;
+    const bool nativ_ok = disk().nativ;
+    const std::string &missing = disk().missing;
 
     stamp(installed);
     files_rows(busy);
     firmware_link(busy);
 
-    const bool play_on = installed && !busy;
+    const bool stale = installed && update::stale();   // an update changed the patches: this build is the old one
+    const bool play_on = installed && !busy && !stale;
     const bool play_pressed = control("play", 22, 356.4f, 26, 360, 477, 45, play_on);
     play_shine(play_on, play_on && ImGui::IsItemHovered());
+    if (stale && !busy && ImGui::IsItemHovered()) ImGui::SetTooltip("The update changed the game's patches: rebuild first");
     bool play_started = false;
     if (play_pressed) {   // the game reads the profiles from the folder named in its environment (docs/INPUT_MAP.md)
         input::set_game_env();
@@ -1407,9 +1546,13 @@ void app_frame() {
         run(Task::Diag, "collect-diagnostics.ps1", {}, "Collecting diagnostics...");
     }
 
+    const std::string offer = update::offer();
+    if (!offer.empty() && !busy) update_offer(offer);
+
     // progress caption, bar and status line
     std::string caption;
-    if (g_task == Task::Setup) caption = g_setup_step.empty() ? std::string("Installing...") : "Installing " + g_setup_step;
+    if (update::busy()) caption = update::caption();
+    else if (g_task == Task::Setup) caption = g_setup_step.empty() ? std::string("Installing...") : "Installing " + g_setup_step;
     else if (g_task == Task::Check)
         caption = g_patch_n ? "Checking patch " + std::to_string(std::min(g_patch_k + 1, g_patch_n)) + " of " + std::to_string(g_patch_n)
                             : std::string("Checking your files...");
@@ -1420,17 +1563,20 @@ void app_frame() {
                   std::to_string((int)(g_progress * 100 + 0.5f)) + "%)";
     else if (g_progress >= 1.0f) caption = "Build finished (100%)";
     if (!caption.empty()) text_centered(true, 17, 265, 487, kWhite, caption);
-    const bool indeterminate = g_task == Task::Setup || g_task == Task::Check || g_task == Task::Diag;
+    const bool updating = update::busy();
+    const bool indeterminate = updating ? update::progress() < 0
+                                        : g_task == Task::Setup || g_task == Task::Check || g_task == Task::Diag;
+    const bool bar = indeterminate || updating || g_task == Task::Build || g_progress > 0.0f;
     if (indeterminate) progress(0, true);
-    else if (g_task == Task::Build || g_progress > 0.0f) progress(g_progress, false);
-    if (indeterminate || (g_task == Task::Build && !g_cancel_at)) {
+    else if (bar) progress(updating ? update::progress() : g_progress, false);
+    if (updating ? update::cancellable() : indeterminate || (g_task == Task::Build && !g_cancel_at)) {
         bool hov = false;
-        if (hit("cancel", 456, 486, 52, 22, true, hov)) cancel_job(false);
+        if (hit("cancel", 456, 486, 52, 22, true, hov)) { if (updating) update::cancel(); else cancel_job(false); }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(g_task == Task::Build ? "Stop the build (your files are put back first)" : "Stop now");
         text(true, 15, 460, 488, hov ? rgba(255, 213, 107) : kGold, "Cancel");
     }
-    if (indeterminate || g_task == Task::Build || g_progress > 0.0f) {
+    if (bar) {
         glint("glint_track", 0, 0);
     } else {
         sprite("idle_track", 18, 507);   // idle: cover the empty track that base.png carries with plain background
@@ -1458,6 +1604,7 @@ void app_frame() {
     quit_popup();
     failed_popup();
     setup_popup();
+    update_popup();
     conflict_popup();
     reset_popup();
     ImGui::End();
