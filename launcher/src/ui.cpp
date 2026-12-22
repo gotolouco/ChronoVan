@@ -81,6 +81,7 @@ std::string g_setup_missing;    // what nativ_ready said is missing, for that qu
 bool g_quit_ok = false;         // the player confirmed: the next close request quits
 bool g_ask_failed = false;      // show the Retry / Copy diagnostics choice after a failed setup, check or build
 bool g_diag_copy = false;       // the problem report was asked from that choice: its ZIP path goes to the clipboard
+std::string g_missing_word;     // the game stopped at code the build lacks: its pack seed ("0x8165924c:thumb"), for Copy address
 std::string g_ctl_sel = "keyboard";   // Controls: the profile shown
 bool g_ask_reset = false;       // show "Reset to the standard layout?"
 std::string g_reset_id;         // what it resets: one profile's id, or "" for all of them
@@ -335,12 +336,39 @@ void poll_stages() {
     g_progress = total > 0 ? 0.97f * done / total : 0.0f;   // the last 3 %: publishing the build to the out folder
 }
 
+// The game's log has "the run found a function the analysis missed: 0x8165924c thumb in seeds.txt (...)" when it stopped at code
+// the build lacks. Returns that seed as the pack writes it ("0x8165924c:thumb"), or "" (no such line in this run, or the
+// line is for a firmware module: its number is an offset, not for the pack). Only this run: back to its "> script" line.
+std::string missed_function() {
+    const std::string key = "the analysis missed: ";
+    for (size_t i = g_log.size(); i-- > 0;) {
+        const std::string &l = g_log[i];
+        if (l.rfind("> phase2_play_manual.ps1", 0) == 0) break;
+        const size_t p = l.find(key);
+        if (p == std::string::npos) continue;
+        const std::string rest = l.substr(p + key.size());   // "0x8165924c thumb in seeds.txt (re-run analyze ...)"
+        const size_t a = rest.find(' ');
+        const size_t b = a == std::string::npos ? a : rest.find(' ', a + 1);
+        if (b == std::string::npos || rest.compare(b, 13, " in seeds.txt") != 0) return "";
+        const std::string addr = rest.substr(0, a), kind = rest.substr(a + 1, b - a - 1);
+        if (addr.size() < 3 || addr.compare(0, 2, "0x") != 0 || kind.empty()) return "";
+        for (size_t k = 2; k < addr.size(); k++) {
+            const char c = addr[k];
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return "";
+        }
+        for (char c : kind) if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return "";
+        return addr + ":" + kind;
+    }
+    return "";
+}
+
 void on_job_finished() {
     int code = g_job.exit_code();
     struct Refresh { ~Refresh() { refresh_info(); } } refresh;   // whatever the job was, the facts may have changed
     Task task = g_task;
     g_task = Task::None;
     log_line("< exit code " + std::to_string(code));
+    if (task != Task::Play) g_missing_word.clear();   // the Copy address button belongs to a game that stopped, not to a later failure
     if (task == Task::Build && g_cancel_at) {   // the cancelled build stopped by itself (build.ps1's finally block ran)
         g_cancel_at = 0;
         reset_progress();
@@ -370,6 +398,19 @@ void on_job_finished() {
         break;
     case Task::Play:
         g_status = code == 0 ? "Game closed." : "The game closed unexpectedly. If it happens again, send a problem report (Diagnostics).";
+        {   // the reader thread can queue its last lines after this frame's take_lines: the game's last words come first
+            std::vector<std::string> rest;
+            g_job.take_lines(rest);
+            for (const std::string &l : rest) log_line(l);
+        }
+        g_missing_word.clear();
+        if (code != 0) g_missing_word = missed_function();
+        if (!g_missing_word.empty()) {
+            g_status = "The game stopped at code this build does not have (" + g_missing_word.substr(0, g_missing_word.find(':')) +
+                       "). Press Copy address and send it with a problem report (Diagnostics): it has to be added to the game's pack.";
+            log_line("--- missing function " + g_missing_word + " (pack setting FUNCTION_SEEDS; see docs/STATUS.md)");
+            g_ask_failed = true;
+        }
         if (g_settings.minimize_on_play) { SDL_RestoreWindow(g_window); SDL_RaiseWindow(g_window); }
         break;
     case Task::Diag:
@@ -1139,6 +1180,11 @@ void failed_popup() {
     ImGui::SameLine();
     const bool copy = ImGui::Button("Copy diagnostics");
     ImGui::SameLine();
+    if (!g_missing_word.empty()) {
+        if (ImGui::Button("Copy address")) SDL_SetClipboardText(g_missing_word.c_str());
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts %s on the clipboard: send it with the problem report", g_missing_word.c_str());
+        ImGui::SameLine();
+    }
     if (ImGui::Button("Close")) ImGui::CloseCurrentPopup();
     if (copy && ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the problem report and puts its ZIP path on the clipboard");
     if ((retry || copy) && g_task == Task::None) {
