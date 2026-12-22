@@ -34,11 +34,33 @@ function Assert-Project {
     return $script:Root
 }
 
+# A venv stores the absolute path of the Python it was made from (pyvenv.cfg, "home ="). After the ChronoVan folder is moved
+# or renamed that Python is gone, and the venv's python.exe exits 103 ("did not find executable"): point home at the Python
+# that moved with the folder. Only when the old one is gone: a venv made from a system Python that is still there is left alone.
+function Repair-VenvHome {
+    param([Parameter(Mandatory)][string]$VenvDir, [Parameter(Mandatory)][string]$PythonDir)
+    $venvIni = Join-Path $VenvDir 'pyvenv.cfg'
+    if (-not (Test-Path -LiteralPath $venvIni) -or -not (Test-Path -LiteralPath (Join-Path $PythonDir 'python.exe'))) { return }
+    $utf8 = New-Object System.Text.UTF8Encoding($false)   # no BOM: it would become part of the first key
+    $text = [IO.File]::ReadAllText($venvIni, $utf8)
+    $line = [regex]::Match($text, '(?m)^home[ \t]*=[ \t]*([^\r\n]*)')
+    if (-not $line.Success) { return }
+    $old = $line.Groups[1]
+    # (not Join-Path: in 5.1 it throws when the old path's drive is gone)
+    if ([IO.File]::Exists([IO.Path]::Combine($old.Value, 'python.exe'))) { return }
+    # (not -replace: a "$" in a folder name would be read as a group reference)
+    $text = $text.Substring(0, $old.Index) + $PythonDir + $text.Substring($old.Index + $old.Length)
+    try { [IO.File]::WriteAllText($venvIni, $text, $utf8) }
+    catch { throw "the ChronoVan folder was moved and $venvIni could not be updated: $($_.Exception.Message)" }
+    Write-Host "the ChronoVan folder was moved: $venvIni now points at $PythonDir"
+}
+
 function Get-Python {
     $c = @((Join-Path $script:P.NativPath '.venv\Scripts\python.exe'),
            (Join-Path $script:P.Root '.venv\Scripts\python.exe')) |
         Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $c) { throw 'no .venv python found (see docs/BUILDING.md section 3)' }
+    Repair-VenvHome -VenvDir (Split-Path -Parent (Split-Path -Parent $c)) -PythonDir (Join-Path $script:P.NativPath 'python')
     return $c
 }
 
