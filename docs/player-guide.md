@@ -4,6 +4,15 @@
 - One instance at a time: close `tools\runner.ps1` first (Ctrl+C, or create `jobs\STOP`).
 - The game opens in a window, on the current play build (Play in the launcher, or `tools\phase2_play_manual.ps1`).
 
+## How long the install takes
+The launcher says "about 30 to 40 minutes" for the first install. It was measured at 28 minutes on a desktop PC and 36 minutes on a laptop, so treat it as a guide, not a promise. A rebuild reuses earlier work and is usually much faster (about 7 minutes on the desktop PC). The install is heavy work for your processor and memory, so a few things change the time:
+
+- **Power mode (laptops).** Plug the laptop in and pick a performance power mode. On battery, or in a battery-saver mode, the processor is slowed down on purpose and the install takes noticeably longer.
+- **Memory (RAM).** If your PC is short of free memory, Windows moves data to the disk, which is much slower. Close browsers, games and other big programs while the install runs. The project has not measured a minimum amount of RAM.
+- **Other programs.** You can keep using your PC, but anything heavy running at the same time makes the install slower.
+
+The progress bar is based on the same two installs. The longest step is the last one, "compiling the game": about 20 minutes on the desktop PC. On a slower PC the bar slows down near the end of a step. Look at the CPU use in Task Manager before you cancel: if it is busy, the install is still working.
+
 ## Keyboard and mouse
 | Action | Key |
 |---|---|
