@@ -13,6 +13,9 @@ bool file_exists(const std::string &path);
 bool dir_exists(const std::string &path);
 std::string file_url(const std::string &path);   // file:///... for SDL_OpenURL
 double free_gb(const std::string &dir);           // free space on the drive holding dir (an existing folder); -1: unknown
+std::string user_data_dir();                      // the launcher's folder in the user's data, with a trailing separator; "": none
+bool read_text(const std::string &path, std::string &out);
+std::string json_string(const std::string &obj, const std::string &key);   // the first "key": "value" in obj, "" when none
 std::string input_dir();                          // the keyboard and controller profiles (docs/INPUT_MAP.md), with a trailing separator; "": no user data folder
 
 struct BuildEntry {
@@ -41,6 +44,9 @@ struct Settings {
     std::string pkg, rif, pup;      // the three input files
     bool animations = true;         // launcher animations (off: everything static)
     bool minimize_on_play = true;   // minimise the launcher while the game runs
+    bool check_updates = true;      // look for a newer release, at most every 6 hours
+    std::string latest_tag;         // the last answer to that look
+    long long last_check = 0;       // when it was asked, seconds since 1970
     bool load();
     bool save() const;
 };

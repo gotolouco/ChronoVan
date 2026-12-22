@@ -71,6 +71,12 @@ int engine_send_ctrl_c(const char *pid_text);
 // logs\build_running, not another process that got its id.
 bool engine_build_alive(unsigned long pid, long long started);
 
+// Starts a program that lives on by itself: no console, no handles of this process. False: not started.
+bool engine_start(const std::string &exe, const std::string &cwd);
+
+// The command line of a script file, given by its full path. Empty when this platform has no engine yet (Phase 2).
+std::vector<std::string> engine_script(const std::string &path, const std::vector<std::string> &script_args);
+
 // The command line of a tools\ script for this platform. Empty when this platform has no engine yet (Phase 2).
 std::vector<std::string> engine_command(const std::string &root, const std::string &script,
                                         const std::vector<std::string> &script_args);

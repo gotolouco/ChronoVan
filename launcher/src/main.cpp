@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "input_profiles.h"
 #include "ui.h"
+#include "update.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -22,6 +23,8 @@ int main(int argc, char **argv) {
         SDL_SaveFile(argv[2], report.data(), report.size());
         return bad;
     }
+    // an update that was cut short is put back before any project file is read
+    if (update::repair_before_start()) return 0;
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ChronoVan", SDL_GetError(), nullptr);
         return 1;
@@ -36,7 +39,9 @@ int main(int argc, char **argv) {
         SDL_Quit();
         return 1;
     }
-    SDL_SetGPUSwapchainParameters(gpu, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, SDL_GPU_PRESENTMODE_VSYNC);
+    // VSYNC waits for the screen inside the driver, busy on one core (#11); MAILBOX does not wait or tear: the loop paces itself
+    SDL_SetGPUSwapchainParameters(gpu, window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+        SDL_WindowSupportsGPUPresentMode(gpu, window, SDL_GPU_PRESENTMODE_MAILBOX) ? SDL_GPU_PRESENTMODE_MAILBOX : SDL_GPU_PRESENTMODE_VSYNC);
     SDL_SetWindowMinimumSize(window, 720, 480);
     SDL_SetWindowAspectRatio(window, 1.5f, 1.5f);   // the design grid is 960 x 640
     // no system title bar: the design draws its own frame; drag, resize and the window buttons come from ui.cpp
@@ -64,7 +69,13 @@ int main(int argc, char **argv) {
     ImGui_ImplSDLGPU3_Init(&info);
 
     bool quit = false;
+    Uint64 frame_at = 0;
     while (!quit) {
+        // 60 frames a second at most, 15 without focus (#11)
+        const Uint64 frame_ms = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) ? 16 : 66;
+        const Uint64 since = SDL_GetTicks() - frame_at;
+        if (since < frame_ms) SDL_Delay((Uint32)(frame_ms - since));
+        frame_at = SDL_GetTicks();
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             if (!input::event(ev)) ImGui_ImplSDL3_ProcessEvent(&ev);   // a key or button the Controls page is waiting for is not for ImGui
@@ -73,6 +84,8 @@ int main(int argc, char **argv) {
                 app_quit_requested())
                 quit = true;
         }
+        update::frame();
+        if (update::relaunching()) break;   // tools\update.ps1 starts the new launcher once this one is gone
         if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); continue; }
 
         // while a key or button is awaited the pad must not also drive the menus (the press would click the row again)
