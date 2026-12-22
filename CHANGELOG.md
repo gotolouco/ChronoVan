@@ -4,6 +4,17 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 
 ## [Unreleased]
 
+## [v0.3.1] - 26/12/21
+
+### Fixed
+- The game stopped with exit code 2 on a clean install: the analysis misses the function at `0x8165924c`. It is now in the pack (`FUNCTION_SEEDS` in `overrides/PCSA00068/pack.toml`).
+- The game did not start (exit code 103, "did not find executable") after the ChronoVan folder was moved or renamed: `tools/lib/common.ps1` now points the Python environment at its new place (#12). A build cut short before the move is also put back from the new place.
+- The install time and progress bar came from a PC with earlier builds ("about 7 to 9 minutes", stuck on the last step). The launcher now says 30 to 40 minutes for a first install, weights the steps by clean builds, and moves the bar inside a step (#11).
+
+### Added
+- When the game stops at a missing function, the launcher shows its address with a **Copy address** button.
+- `tools/check-pack.ps1`, `tools/release.ps1` and `tools/seed-check.ps1`: a release without the function seeds is refused (`launcher/build.ps1 -Package` runs the same check), and a player's log becomes the `FUNCTION_SEEDS` line to add. See `docs/LIMITATIONS.md`.
+
 ## [v0.3] - 26/12/19
 
 ### Added
