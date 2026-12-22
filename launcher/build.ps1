@@ -106,7 +106,7 @@ Invoke-Tool git @('-C', $root, 'archive', '--format=zip', '-o', $src, 'HEAD') 'g
 Expand-Archive -LiteralPath $src -DestinationPath $stage -Force
 Remove-Item -LiteralPath $src -Force
 # the player runs the launcher and the scripts it starts: development files stay in Git and in GitHub's source archive
-$drop = @('.github', '.gitattributes', '.gitignore', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'DECISIONS.md', 'SECURITY.md', 'launcher',
+$drop = @('.github', '.gitattributes', '.gitignore', 'jogar.bat', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'DECISIONS.md', 'SECURITY.md', 'launcher',
           'assets\media', 'assets\chronovan-logo.webp', 'assets\chronovan.ico',
           'docs\decisions', 'docs\DEBUG_MENU.md', 'docs\FAQ.md', 'docs\LIMITATIONS.md', 'docs\INPUT_MAP.md', 'docs\RENDER_NOTES.md', 'docs\ROADMAP.md', 'docs\STATUS.md', 'docs\UPSTREAM_PATCHES.md',
           'patches\README.md', 'patches\gxm_instancing\upstream.diff',
