@@ -36,8 +36,8 @@ _Last updated: 2026-12-22._ Short dashboard; the details live in [LIMITATIONS.md
   on a laptop whose hardware is not recorded (clean builds); a rebuild on the desktop, about 7 min. The last stage (`build_build`, compiling) is about 20 min of a first install.
 - The ChronoVan folder can be moved after the install (D75); tried on the laptop on 2026-12-21.
 - The launcher updates itself (beta, D76, `tools\update.ps1`). Tried on Windows on 2026-12-22:
-  selftest, update from a zip, roll back, repair, a refused download, and a download of v0.3.1 from GitHub that installed
-  (run from PowerShell, not from the button).
+  selftest, update from a zip, roll back, repair, a refused download, and downloads of v0.3.1 from GitHub that installed,
+  from PowerShell and from the button.
 
 ## Not supported
 PSN online features, Cross-Save cloud, AR camera: see [LIMITATIONS.md](LIMITATIONS.md).
