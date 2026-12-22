@@ -427,6 +427,8 @@ try {
   if (-not $NoRelaunch) {
     Say 'relaunch'
     $script:Quiet = $true
+    $held.Dispose()   # the new launcher may start an update or a rollback while this script still watches it
+    $held = $null
     # a new launcher that dies at once, or cannot start (antivirus), cannot repair anything: this script does it
     $why = ''
     try {
@@ -434,6 +436,7 @@ try {
       if ($proc.WaitForExit(20000) -and $proc.ExitCode -ne 0) { $why = "closed with exit code $($proc.ExitCode)" }
     } catch { $why = "could not be started ($($_.Exception.Message))" }
     if ($why) {
+      $held = Lock-Update
       $null = Restore-Previous
       Write-Text (Join-Path $Logs 'update_failed') "The new version $why right after the update: $from was put back.`n"
       $LauncherPid = 0
