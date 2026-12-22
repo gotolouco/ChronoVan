@@ -239,7 +239,7 @@ float progress() { return g_writing ? -1 : g_pct; }
 std::string rollback_to() { return g_rollback_to; }
 
 std::string offer() {
-    return g_settings && version_newer(g_settings->latest_tag, g_installed) ? g_settings->latest_tag : "";
+    return g_settings && g_settings->check_updates && version_newer(g_settings->latest_tag, g_installed) ? g_settings->latest_tag : "";
 }
 
 std::string caption() {
