@@ -13,7 +13,7 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 - The launcher kept a CPU core busy while idle, waiting for the screen. It now draws at most 60 frames a second, 15 without focus, without that wait, and looks at the build folders once a second (#11, D77).
 
 ### Added
-- **Updater (beta).** The launcher offers **Update to vX** when there is a newer release: it checks the SHA-256, swaps its files, and puts the old ones back if the new version does not start. Settings has **Roll back to vX**, **Update from a zip** and a switch for the check. After an update that changed `overrides/` or `patches/`, Play waits for a Rebuild (`tools/update.ps1`, D76). It starts working from this release on: v0.3 and older are updated by hand.
+- **Updater (beta).** The launcher offers **Update to vX** when there is a newer release, and asks before it starts: it checks the SHA-256, swaps its files, and puts the old ones back if the new version does not start. Settings has **Roll back to vX**, **Update from a zip** and a switch for the check. After an update that changed `overrides/` or `patches/`, Play waits for a Rebuild (`tools/update.ps1`, D76). It starts working from this release on: v0.3 and older are updated by hand.
 - `launcher/build.ps1 -Package` writes `manifest.json` into the zip and a `.sha256` file beside it.
 - When the game stops at a missing function, the launcher shows its address with a **Copy address** button.
 - `tools/check-pack.ps1`, `tools/release.ps1` and `tools/seed-check.ps1`: a release without the function seeds is refused (`launcher/build.ps1 -Package` runs the same check), and a player's log becomes the `FUNCTION_SEEDS` line to add. See `docs/LIMITATIONS.md`.

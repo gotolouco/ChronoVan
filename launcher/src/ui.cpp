@@ -87,6 +87,8 @@ std::string g_missing_word;     // the game stopped at code the build lacks: its
 std::string g_ctl_sel = "keyboard";   // Controls: the profile shown
 bool g_ask_reset = false;       // show "Reset to the standard layout?"
 std::string g_reset_id;         // what it resets: one profile's id, or "" for all of them
+bool g_ask_update = false;      // show "Replace ChronoVan?" before an update or a roll back
+bool g_update_back = false;     // it asks about the roll back
 struct BuildLock { unsigned long pid = 0; long long started = 0; size_t stages_offset = 0; } g_lock;
 std::string g_logpath;          // logs\launcher\<stamp>.log: every log line of this launcher session
 Uint64 g_next_poll = 0;
@@ -769,7 +771,7 @@ void update_offer(const std::string &tag) {
     const float bw = font(true)->CalcTextSizeA(S(11), FLT_MAX, 0.0f, "BETA").x / g_u + 10;
     const float w = tw + bw + 30, x = 265 - w * 0.5f, y = 454;
     bool hov = false;
-    if (hit("##update", x, y, w, 24, true, hov)) update::apply();
+    if (hit("##update", x, y, w, 24, true, hov)) { g_ask_update = true; g_update_back = false; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Downloads the release, checks its SHA-256, replaces ChronoVan and restarts it");
     g_dl->AddRectFilled(P(x, y), P(x + w, y + 24), hov ? IM_COL32(32, 48, 84, 255) : IM_COL32(23, 34, 59, 255), S(5));
     g_dl->AddRect(P(x, y), P(x + w, y + 24), hov ? IM_COL32(255, 213, 107, 255) : kGold, S(5), 0, S(1.5f));
@@ -932,7 +934,7 @@ void settings_panel() {
     const std::string back = update::rollback_to();
     if (!back.empty()) {
         ImGui::SameLine();
-        if (ImGui::Button(("Roll back to " + back).c_str())) update::rollback();
+        if (ImGui::Button(("Roll back to " + back).c_str())) { g_ask_update = true; g_update_back = true; }
     }
     ImGui::EndDisabled();
     ImGui::Spacing();
@@ -1169,6 +1171,25 @@ void setup_popup() {
     ImGui::SameLine();
     if (ImGui::Button("Not now")) { ImGui::CloseCurrentPopup(); g_status = "Nothing was downloaded."; }
     if (install && g_task == Task::None) { ImGui::CloseCurrentPopup(); begin_setup(); }
+    ImGui::PopFont();
+    ImGui::EndPopup();
+}
+
+// one stray click must not be enough for the launcher to replace itself and restart
+void update_popup() {
+    if (g_ask_update) { ImGui::OpenPopup("Replace ChronoVan?"); g_ask_update = false; }
+    if (!begin_modal("Replace ChronoVan?")) return;
+    ImGui::PushFont(font(false), S(15));
+    const std::string to = g_update_back ? update::rollback_to() : update::offer();
+    ImGui::TextWrapped("%s %s? ChronoVan restarts. Your saves and game files stay.", g_update_back ? "Roll back to" : "Update to", to.c_str());
+    ImGui::Spacing();
+    const bool yes = ImGui::Button(g_update_back ? "Roll back" : "Update");
+    ImGui::SameLine();
+    if (ImGui::Button("Not now")) ImGui::CloseCurrentPopup();
+    if (yes && g_task == Task::None && !update::busy()) {
+        ImGui::CloseCurrentPopup();
+        if (g_update_back) update::rollback(); else update::apply();
+    }
     ImGui::PopFont();
     ImGui::EndPopup();
 }
@@ -1583,6 +1604,7 @@ void app_frame() {
     quit_popup();
     failed_popup();
     setup_popup();
+    update_popup();
     conflict_popup();
     reset_popup();
     ImGui::End();
