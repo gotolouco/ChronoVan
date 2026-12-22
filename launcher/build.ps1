@@ -94,6 +94,10 @@ try {
 } finally { $ErrorActionPreference = $eap }
 if (-not $Version) { throw 'no version: pass -Version or run inside the git checkout' }
 if ($dirty) { Write-Warning 'uncommitted changes are not in the zip (it holds HEAD as committed)' }
+# a zip without the pack's function seeds makes a clean install stop with exit code 2: check the committed pack first
+$global:LASTEXITCODE = $null
+& (Join-Path $root 'tools\check-pack.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'release stopped: tools\check-pack.ps1 failed, no zip was made' }
 $stage = Join-Path $out 'package'
 $src = Join-Path $out 'source.zip'
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
@@ -104,9 +108,10 @@ Remove-Item -LiteralPath $src -Force
 # the player runs the launcher and the scripts it starts: development files stay in Git and in GitHub's source archive
 $drop = @('.github', '.gitattributes', '.gitignore', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'DECISIONS.md', 'SECURITY.md', 'launcher',
           'assets\media', 'assets\chronovan-logo.webp', 'assets\chronovan.ico',
-          'docs\decisions', 'docs\DEBUG_MENU.md', 'docs\FAQ.md', 'docs\LIMITATIONS.md', 'docs\INPUT_MAP.md', 'docs\RENDER_NOTES.md', 'docs\STATUS.md', 'docs\UPSTREAM_PATCHES.md',
+          'docs\decisions', 'docs\DEBUG_MENU.md', 'docs\FAQ.md', 'docs\LIMITATIONS.md', 'docs\INPUT_MAP.md', 'docs\RENDER_NOTES.md', 'docs\ROADMAP.md', 'docs\STATUS.md', 'docs\UPSTREAM_PATCHES.md',
           'patches\README.md', 'patches\gxm_instancing\upstream.diff',
-          'tools\bench.ps1', 'tools\phase2_syntax_check.ps1', 'tools\ppm2png.py')
+          'tools\bench.ps1', 'tools\phase2_syntax_check.ps1', 'tools\ppm2png.py',
+          'tools\check-pack.ps1', 'tools\check_pack.py', 'tools\release.ps1', 'tools\seed-check.ps1', 'tools\selftest_venv_home.ps1')
 foreach ($d in $drop) { $p = Join-Path $stage $d; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
 Get-ChildItem -LiteralPath $stage -Recurse -Force -Filter '.gitkeep' | Remove-Item -Force
 # what the launcher and its scripts open at run time must still be there
