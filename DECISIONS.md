@@ -619,3 +619,10 @@ Pick: present mode MAILBOX where the device has it (VSYNC otherwise); at most 60
 Reason: both are cheap to do and cannot slow the build or the game. Drawing only on events would break the animations.
 Evidence: idle, on the desktop PC (Ryzen 5 5500 + Radeon RX 7600), 2026-12-22, percent of one core, focused / not focused: v0.3.1 before this change 100 / 100; with the frame cap and VSYNC 76 / 0. The 0 without focus says drawing is cheap, so the focused cost is taken to be the wait for the screen. With MAILBOX: 0 to 2 / 0, which confirms it. During a clean build: 0 / 0 (#11).
 Rollback: put VSYNC back, and remove the delay at the top of the loop in `main.cpp` and `disk()` in `ui.cpp`.
+
+## [2026-12-23 23:00] D78 - L and R: the F10 choice holds until the launcher binds them
+
+Finding: the launcher wrote `padbind_l`, `padbind_r`, `padbind_l2` and `padbind_r2` in every controller profile, and those win over `shoulder_buttons`, so the F10 menu's "L and R buttons" did nothing.
+Pick: the four lines are left out of a controller profile while `shoulder_buttons` is in the game's or the shared `settings.ini` and the player has not bound one of the four in the launcher. The first such binding marks the profile (`shoulders = custom`) and the launcher writes all four. With no `shoulder_buttons` line, the launcher writes its preset (bumpers) as before. The launcher reads `settings.ini` and never writes it. The game writes `shoulder_buttons` only when the player uses that row (`overlay.cpp`), so its presence means a choice.
+Reason: one choice has one owner at a time. Leaving the lines out whenever the player had not rebound them was rejected: the runtime's own default is the triggers, so L and R would have moved for every player who never opened that F10 row. A second toggle in the launcher was rejected: two places to set the same thing.
+Rollback: write the four lines always (remove the skip in `serialize`, `launcher/src/input_profiles.cpp`); the F10 row then has no effect again.

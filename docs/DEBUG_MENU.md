@@ -8,7 +8,7 @@ pauses while it is open. Pages used during this port:
 | Page | Use |
 |---|---|
 | Display | Window mode, render scale, frame-rate cap |
-| Controls | Remap every Vita button for keyboard and controller; lists the host shortcuts, including the F3 / L3 row added by `patches/touch_hotkey` |
+| Controls | Keyboard and controller bindings; mouse look, mouse aim, mouse sensitivity and invert vertical look; touch cursor speed and stick deadzone; the host shortcuts, including the F3 / L3 row added by `patches/touch_hotkey`. Started from the launcher, bindings are changed in the launcher, and the only one that can be changed here is **L and R buttons** ([INPUT_MAP.md](INPUT_MAP.md)) |
 | Game | Per-title options (controller layout, field of view where supported) |
 
 F10 and Guide cannot be rebound.
@@ -20,9 +20,11 @@ F10 and Guide cannot be rebound.
 | F1 | On-screen stats: off, FPS, full |
 | F2 | Render scale 1x → 6x |
 | **F3** / **L3** | **Quick tap on the front panel** at a fixed point (default 124,1040 = Binocucom icon). Added by this project |
+| F4 | FSR anti-aliasing off and on |
 | F5 | Log mark plus the last 180 frames in `captures\f5_<frame>\` |
+| F8 | Mouse aim: Direct or Stick |
 | F12 | Capture one frame's GPU work for graphics bugs |
-| Alt + click | Free front-panel touch with the mouse |
+| Alt + click / Alt + right click | Free the cursor and touch the front / rear panel with the mouse |
 
 L3 fires the tap only when the title has no PS TV layout (the Vita has no stick clicks). The tap holds at least
 60 ms so the game reads it at least once.

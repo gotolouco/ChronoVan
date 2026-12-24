@@ -4,6 +4,17 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 
 ## [Unreleased]
 
+### Changed
+- **L and R may move.** If you picked Triggers or Bumpers under **F10 > Controls > L and R buttons** and nothing changed, that choice takes effect the next time you press Play. It does not if you bound L, R, L2 or R2 in the launcher. If you never used that row, nothing changes.
+
+### Fixed
+- The F10 menu's **L and R buttons** choice had no effect on a game started from the launcher. It now applies until you bind L, R, L2 or R2 in the launcher (D78).
+- Controller setup: one trigger pull counted as several presses, and a button given to two steps silently left the first one with none. It now counts once, and asks.
+- A keyboard or controller profile with one unusable line was set aside as a whole. Only that line is dropped now.
+- The DualShock 3 mapping file the launcher writes was ignored by the game (no `platform:` field).
+- F4, F8 and Alt can no longer be picked as new keys: the game uses them. A profile that already has one keeps it.
+- Docs: the rear touch is Alt + right click (without Alt, the right button is L). Correction to v0.3: not every button can be remapped, Start and Select are fixed, and so are a controller's sticks, L3 and R3.
+
 ## [v0.3.1] - 26/12/21
 
 ### Fixed
