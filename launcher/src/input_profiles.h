@@ -32,6 +32,8 @@ constexpr int kActions = 16;
 const char *family_name(Family f);
 const Action *actions(Kind kind);          // kActions entries, in the file's order
 
+// the game's settings.ini and the shared one, read only, for "shoulder_buttons" (F10, "L and R buttons"). Call before init.
+void set_settings_files(const std::string &game, const std::string &shared);
 void init(void (*log)(const std::string &line));
 void shutdown();                           // writes what is waiting, closes the pads
 bool event(const SDL_Event &e);            // every SDL event; true: used by a capture, do not pass it on
@@ -43,6 +45,8 @@ std::vector<Device> devices();             // keyboard, pads by family (connecte
 bool find(const std::string &id, Device &out);
 std::string value(const std::string &id, int action);   // as stored: "south", "W", "none"
 std::string label(const std::string &id, int action);   // as read: "B (bottom)" on a Switch Pro, "Space"
+// L, R, L2 and R2 of a pad profile: "from the F10 setting", "overriding the F10 setting", or "" (nothing to say)
+const char *shoulder_note(const std::string &id, int action);
 
 bool begin_capture(const std::string &id, int action);  // false: not a Guest action, or no such device
 void cancel();                                           // ends a capture, a conflict prompt or the wizard

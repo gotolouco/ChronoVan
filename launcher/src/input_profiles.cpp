@@ -43,6 +43,14 @@ const char *const kPadPreset[kActions] = {"south", "east", "west", "north", "lef
                                           "dpup", "dpdown", "dpleft", "dpright", "lefttrigger", "righttrigger", "leftstick", "rightstick"};
 const char *const kKeyPreset[kActions] = {"W", "S", "A", "D", "Space", "C", "F", "E", "Q", "R", "Return", "Tab", "Up", "Down", "Left", "Right"};
 
+// The F10 menu's "L and R buttons" (shoulder_buttons) and these four actions are one choice. Until the player binds one of the
+// four here, F10 decides: the lines are left out of the profile and the game takes its own default for them (padbind.h). From the
+// first binding on the launcher owns all four ("shoulders = custom"). With F10 never touched, the launcher's preset is written.
+const int kShoulder[4] = {4, 5, 12, 13};   // l, r, l2, r2
+const char *const kShoulderTriggers[4] = {"lefttrigger", "righttrigger", "leftshoulder", "rightshoulder"};   // padbind.h, not swapped
+enum { F10_UNSET = -1, F10_TRIGGERS = 0, F10_BUMPERS = 1 };
+int shoulder_slot(int action) { for (int i = 0; i < 4; ++i) if (kShoulder[i] == action) return i; return -1; }
+
 struct ButtonName { SDL_GamepadButton button; const char *name; };
 const ButtonName kButtons[] = {
     {SDL_GAMEPAD_BUTTON_SOUTH, "south"},          {SDL_GAMEPAD_BUTTON_EAST, "east"},           {SDL_GAMEPAD_BUTTON_WEST, "west"},
@@ -78,6 +86,7 @@ struct Profile {
     bool exists = false;     // a file is on disk
     bool dirty = false;
     bool failed = false;     // the last write failed (said once)
+    bool custom = false;     // the player bound L, R, L2 or R2 here: the F10 setting no longer decides them
     Uint64 dirty_at = 0;
 };
 
@@ -97,6 +106,9 @@ Conflict g_conflict;
 Pending g_pending;
 std::string g_notice;
 std::string g_prev_map, g_prev_cfg;
+std::string g_game_ini, g_shared_ini;
+int g_f10 = F10_UNSET;
+Uint64 g_f10_next = 0;
 bool g_prev_saved = false;
 
 void say(const std::string &line) { if (g_log) g_log(line); }
@@ -146,7 +158,40 @@ std::string trim(const std::string &s) {
     return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
-void to_preset(Profile &p) { for (int i = 0; i < kActions; ++i) p.v[i] = preset_of(p.kind)[i]; }
+// the value of key in a settings.ini text, the way the runtime reads it (settings.c): the last line wins
+bool ini_value(const std::string &text, const char *key, std::string &out) {
+    bool found = false;
+    for (size_t pos = 0; pos < text.size();) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = trim(text.substr(pos, end - pos));
+        pos = end + 1;
+        const size_t eq = line.find('=');
+        if (line.empty() || line[0] == '#' || line[0] == ';' || eq == std::string::npos) continue;
+        if (trim(line.substr(0, eq)) == key) { out = trim(line.substr(eq + 1)); found = true; }
+    }
+    return found;
+}
+// the game's own file wins over the shared one; neither names it: F10 was never touched
+int f10_of(const std::string &game, const std::string &shared) {
+    std::string v;
+    if (!ini_value(game, "shoulder_buttons", v) && !ini_value(shared, "shoulder_buttons", v)) return F10_UNSET;
+    return v == "bumpers" ? F10_BUMPERS : F10_TRIGGERS;
+}
+int read_f10() {
+    std::string game, shared;   // a file that is not there leaves its text empty
+    read_text(g_game_ini, game);
+    read_text(g_shared_ini, shared);
+    return f10_of(game, shared);
+}
+
+// a profile the player has not taken over shows what the game will use
+void follow(Profile &p) {
+    if (p.kind == Kind::Keyboard || p.custom) return;
+    for (int i = 0; i < 4; ++i) p.v[kShoulder[i]] = g_f10 == F10_TRIGGERS ? kShoulderTriggers[i] : kPadPreset[kShoulder[i]];
+}
+
+void to_preset(Profile &p) { for (int i = 0; i < kActions; ++i) p.v[i] = preset_of(p.kind)[i]; p.custom = false; }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // the file format (docs/INPUT_MAP.md)
@@ -155,7 +200,11 @@ std::string serialize(const Profile &p) {
     std::string t = "# ChronoVan input profile, version 1\n"
                     "# Written by the ChronoVan launcher; the game reads it through RECOMP_INPUT_MAP (docs/INPUT_MAP.md).\n";
     if (p.kind == Kind::Pad) t += "name = " + p.name + "\nfamily = " + kFamilyKey[(int)p.family] + "\n";
-    for (int i = 0; i < kActions; ++i) t += key_prefix(p.kind) + acts(p.kind)[i].id + " = " + p.v[i] + "\n";
+    if (p.custom) t += "shoulders = custom\n";
+    for (int i = 0; i < kActions; ++i) {
+        if (p.kind != Kind::Keyboard && !p.custom && g_f10 != F10_UNSET && shoulder_slot(i) >= 0) continue;   // F10 decides
+        t += key_prefix(p.kind) + acts(p.kind)[i].id + " = " + p.v[i] + "\n";
+    }
     return t;
 }
 
@@ -175,6 +224,7 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
         if (eq == std::string::npos) { why = "line " + std::to_string(line_no) + " is not key = value"; return false; }
         const std::string key = trim(line.substr(0, eq)), val = trim(line.substr(eq + 1));
         if (key == "name") { if (p.kind == Kind::Pad) p.name = val; continue; }
+        if (key == "shoulders") { p.custom = p.kind != Kind::Keyboard && val == "custom"; continue; }
         if (key == "family") {
             for (int f = 0; f < 5; ++f) if (val == kFamilyKey[f]) p.family = (Family)f;
             continue;
@@ -190,6 +240,10 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
             p.v[i] = val;
         }
     }
+    // no mark, but L, R, L2 or R2 differ from the preset: a profile changed before the mark existed
+    if (p.kind != Kind::Keyboard)
+        for (int i : kShoulder) if (p.v[i] != kPadPreset[i]) p.custom = true;
+    follow(p);
     // an input given to two actions is damage too: the game would unbind one of them
     for (int a = 0; a < kActions; ++a)
         for (int b = 0; b < a; ++b)
@@ -226,6 +280,7 @@ void touch(Profile &p) {
 // load the file of a profile, or make it from the preset. Damaged: kept as <file>.bad, said once.
 void load_or_create(Profile &p) {
     to_preset(p);
+    follow(p);
     p.exists = false;
     if (g_dir.empty()) return;
     const std::string path = g_dir + file_of(p.id);
@@ -239,8 +294,14 @@ void load_or_create(Profile &p) {
     SDL_free(data);
     std::string why;
     const std::string name = p.name;
-    if (parse(text, p, why)) { p.exists = true; if (p.name.empty()) p.name = name; return; }
+    if (parse(text, p, why)) {
+        p.exists = true;
+        if (p.name.empty()) p.name = name;
+        if (serialize(p) != text) { p.dirty = true; p.dirty_at = 0; }   // e.g. an older file that still names L and R under F10
+        return;
+    }
     to_preset(p);
+    follow(p);
     p.name = name;
     SDL_RenamePath(path.c_str(), (path + ".bad").c_str());
     say("input: " + file_of(p.id) + " is damaged (" + why + "): the standard layout is used, the old file is kept as " + file_of(p.id) + ".bad");
@@ -359,6 +420,7 @@ void bind(Profile &p, int a, const std::string &val) {
     } else {
         g_notice.clear();
     }
+    if (p.kind != Kind::Keyboard && (shoulder_slot(a) >= 0 || (other >= 0 && shoulder_slot(other) >= 0))) p.custom = true;
     p.v[a] = val;
     touch(p);
     if (!g_wiz.active) finish_capture();
@@ -375,7 +437,7 @@ void wizard_next() {
     ++g_wiz.step;
     if (g_wiz.step < 6) { wizard_say(); return; }
     Profile *p = by_id(g_wiz.id);
-    if (p) { p->exists = true; p->dirty = true; p->dirty_at = SDL_GetTicks(); }
+    if (p) { p->custom = true; p->exists = true; p->dirty = true; p->dirty_at = SDL_GetTicks(); }   // L and R were asked for
     say("input: " + (p ? p->name : g_wiz.id) + " is set up");
     g_wiz = Wizard();
     g_cap = Capture();
@@ -413,8 +475,23 @@ const Action *actions(Kind kind) { return acts(kind); }
 bool available() { return !g_dir.empty(); }
 std::string folder() { return g_dir; }
 
+void set_settings_files(const std::string &game, const std::string &shared) { g_game_ini = game; g_shared_ini = shared; }
+
+static void refresh_f10() {
+    const int now = read_f10();
+    if (now == g_f10) return;
+    g_f10 = now;
+    for (auto &kv : g_profiles) {
+        Profile &p = kv.second;
+        if (p.kind == Kind::Keyboard || p.custom) continue;
+        follow(p);
+        if (p.exists) touch(p);
+    }
+}
+
 void init(void (*log)(const std::string &line)) {
     g_log = log;
+    g_f10 = read_f10();
     g_dir = input_dir();
     if (g_dir.empty()) say("input: no user data folder: controller and keyboard settings cannot be saved");
     else {
@@ -453,6 +530,7 @@ void shutdown() {
 
 void update() {
     const Uint64 now = SDL_GetTicks();
+    if (now >= g_f10_next && !capturing()) { g_f10_next = now + 1000; refresh_f10(); }
     for (auto &kv : g_profiles) {
         Profile &p = kv.second;
         if (p.dirty && now >= p.dirty_at + 300) save_now(p);
@@ -578,6 +656,12 @@ bool begin_capture(const std::string &id, int action) {
     return true;
 }
 
+const char *shoulder_note(const std::string &id, int action) {
+    const Profile *p = by_id(id);
+    if (!p || p->kind == Kind::Keyboard || shoulder_slot(action) < 0) return "";
+    return p->custom ? "overriding the F10 setting" : g_f10 != F10_UNSET ? "from the F10 setting" : "";
+}
+
 void cancel() {
     if (g_wiz.active) {
         if (Profile *p = by_id(g_wiz.id)) { *p = g_wiz.backup; p->dirty = false; }
@@ -601,6 +685,7 @@ void resolve(int choice) {
         if (choice == 0) p->v[g_pending.other] = p->v[g_pending.action];   // swap: the other action gets what this one had
         else p->v[g_pending.other] = "none";
         p->v[g_pending.action] = g_pending.val;
+        if (p->kind != Kind::Keyboard && (shoulder_slot(g_pending.action) >= 0 || shoulder_slot(g_pending.other) >= 0)) p->custom = true;
         touch(*p);
         g_notice.clear();
     }
@@ -631,6 +716,7 @@ void reset(const std::string &id) {
     if (!p) return;
     cancel();
     to_preset(*p);
+    follow(*p);
     if (p->kind == Kind::Pad && p->family == Family::Generic) {   // back to not set up: the file goes, the default profile takes over
         if (p->exists && !g_dir.empty()) SDL_RemovePath((g_dir + file_of(p->id)).c_str());
         p->exists = false;
@@ -650,6 +736,7 @@ void reset_all() {
 
 void set_game_env() {
     if (g_dir.empty()) return;
+    refresh_f10();
     for (auto &kv : g_profiles) if (kv.second.dirty) save_now(kv.second);   // the game reads what is on screen now
     const char *m = SDL_getenv("RECOMP_INPUT_MAP"), *c = SDL_getenv("SDL_GAMECONTROLLERCONFIG_FILE");
     if (!g_prev_saved) { g_prev_map = m ? m : ""; g_prev_cfg = c ? c : ""; g_prev_saved = true; }
@@ -704,6 +791,67 @@ int selftest(std::string &report) {
         check(!g_conflict.active && q.v[0] == "south" && !g_notice.empty(), "a fixed action's input is refused");
         g_profiles.erase("selftest");
         cancel();
+    }
+    {   // 1.1: the F10 "L and R buttons" setting against the profile
+        const int was = g_f10;
+        check(f10_of("", "") == F10_UNSET, "no shoulder_buttons line: F10 untouched");
+        check(f10_of("", "# c\nshoulder_buttons = bumpers\r\n") == F10_BUMPERS, "the shared file is read");
+        check(f10_of("shoulder_buttons=triggers\n", "shoulder_buttons = bumpers\n") == F10_TRIGGERS, "the game's own file wins");
+        Profile p; p.kind = Kind::Pad; p.id = "selftest"; std::string why;
+        g_f10 = F10_UNSET; to_preset(p); follow(p);
+        check(p.v[4] == "leftshoulder" && serialize(p).find("padbind_l = leftshoulder") != std::string::npos, "F10 untouched: the preset is written");
+        g_f10 = F10_TRIGGERS; follow(p);
+        const std::string left_out = serialize(p);
+        check(p.v[4] == "lefttrigger" && p.v[12] == "leftshoulder", "F10 decides what is shown");
+        auto four = [](const std::string &t) { int n = 0; for (const char *k : {"padbind_l = ", "padbind_r = ", "padbind_l2 = ", "padbind_r2 = "}) n += t.find(k) != std::string::npos; return n; };
+        check(four(left_out) == 0 && left_out.find("padbind_cross") != std::string::npos, "F10 decides: the four lines are left out");
+        check(parse("padbind_l = leftshoulder\npadbind_r = rightshoulder\npadbind_l2 = lefttrigger\npadbind_r2 = righttrigger\n", p, why) &&
+              !p.custom && p.v[4] == "lefttrigger", "an older file with the preset lines follows F10");
+        check(parse(left_out, p, why) && !p.custom && p.v[5] == "righttrigger", "a file without the four lines reads back");
+        g_profiles["selftest"] = p;
+        Profile &q = g_profiles["selftest"];
+        g_cap = {true, "selftest", 4};
+        bind(q, 4, "touchpad");   // an input no action has: no prompt
+        check(q.custom && q.v[4] == "touchpad" && q.v[12] == "leftshoulder", "a plain bind takes the four over too");
+        q = p;
+        g_cap = {true, "selftest", 4};
+        bind(q, 4, "leftshoulder");
+        resolve(0);
+        check(q.custom && q.v[4] == "leftshoulder" && q.v[12] == "lefttrigger", "binding one of the four takes them over");
+        const std::string mine = serialize(q);
+        check(mine.find("shoulders = custom") != std::string::npos && four(mine) == 4, "then all four are written");
+        check(parse(mine, p, why) && p.custom && p.v[4] == "leftshoulder", "the player's choice survives a reload");
+        {   // what the game reads is the file: pressing Play after an F10 change rewrites it, with nothing else edited
+            const std::string dir = "chronovan_selftest_input/", ini = dir + "settings.ini", pad = "030000000000000000000000000000ff";
+            const std::string was_dir = g_dir, was_game = g_game_ini, was_shared = g_shared_ini;
+            std::map<std::string, Profile> kept;
+            kept.swap(g_profiles);
+            SDL_CreateDirectory(dir.c_str());
+            g_dir = dir; g_game_ini = dir + "game.ini"; g_shared_ini = ini; g_f10 = F10_UNSET;
+            auto lines = [&](const std::string &file) { std::string t; read_text(dir + file, t); return t.find("padbind_l = leftshoulder") != std::string::npos; };
+            auto none = [&](const std::string &file) { std::string t; read_text(dir + file, t); return !t.empty() && t.find("padbind_l =") == std::string::npos; };
+            profile("default", Kind::Default); profile(pad, Kind::Pad);
+            g_profiles[pad].family = Family::PlayStation4;
+            for (auto &kv : g_profiles) save_now(kv.second);
+            g_profiles.clear();
+            profile("default", Kind::Default); profile(pad, Kind::Pad);   // loaded back, as at the next start
+            check(lines("default.ini") && lines(pad + ".ini") && !g_profiles["default"].dirty && !g_profiles[pad].dirty, "untouched profiles with the four lines");
+            const std::string f10 = "shoulder_buttons = triggers\n";
+            SDL_SaveFile(ini.c_str(), f10.data(), f10.size());
+            set_game_env();
+            check(none("default.ini") && none(pad + ".ini"), "F10 set, then Play: the lines are gone from the files");
+            SDL_RemovePath(ini.c_str());
+            set_game_env();
+            check(lines("default.ini") && lines(pad + ".ini"), "F10 unset again: the lines are back");
+            clear_game_env();
+            for (const std::string &f : {std::string("default.ini"), pad + ".ini"}) SDL_RemovePath((dir + f).c_str());
+            SDL_RemovePath(dir.c_str());
+            g_dir = was_dir; g_game_ini = was_game; g_shared_ini = was_shared;
+            g_profiles.swap(kept);
+        }
+        g_profiles.erase("selftest");
+        cancel();
+        g_f10 = was;
     }
     check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
     report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";

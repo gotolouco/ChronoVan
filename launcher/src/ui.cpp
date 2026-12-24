@@ -1020,6 +1020,7 @@ void controls_panel() {
             if (waiting) ImGui::TextColored(amber, "%s", keys ? "Press a key..." : "Press a button...");
             else if (guest) ImGui::TextUnformatted(input::label(sel.id, i).c_str());
             else ImGui::TextDisabled("%s", input::label(sel.id, i).c_str());
+            if (const char *note = input::shoulder_note(sel.id, i); *note) ImGui::TextDisabled("%s", note);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -1375,6 +1376,7 @@ bool app_init(SDL_Window *window, SDL_GPUDevice *gpu) {
     }
 
     g_settings.load();
+    input::set_settings_files(g_project.game_settings(), nativ_shared_settings());
     input::init(log_line);
     refresh_info();
     g_ask_running = running_build(g_lock);

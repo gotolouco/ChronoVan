@@ -17,6 +17,7 @@ std::string user_data_dir();                      // the launcher's folder in th
 bool read_text(const std::string &path, std::string &out);
 std::string json_string(const std::string &obj, const std::string &key);   // the first "key": "value" in obj, "" when none
 std::string input_dir();                          // the keyboard and controller profiles (docs/INPUT_MAP.md), with a trailing separator; "": no user data folder
+std::string nativ_shared_settings();              // the settings.ini every Nativ game reads; "": no user data folder
 
 struct BuildEntry {
     std::string name, purpose, status;   // one entry of builds.json
@@ -37,6 +38,7 @@ struct Project {
     bool build_installed(const std::string &name) const;   // out\<name>\game_host.exe and an .img are there
     bool nativ_ready(std::string &missing) const;          // what build.ps1 needs in tools\nativ; missing names the first gap
     std::string save_dir() const;                          // <library>\decrypted\<title>\recomp\fs\savedata0
+    std::string game_settings() const;                     // <library>\decrypted\<title>\recomp\settings.ini: wins over the shared one
 };
 
 // The player's choices, kept in the user's data folder (never in the checkout).

@@ -53,6 +53,16 @@ SDL's gamepad buttons are positional: `south` is the bottom face button on every
 | `l2` | `lefttrigger` | `l3` | `leftstick` |
 | `r2` | `righttrigger` | `r3` | `rightstick` |
 
+### L, R and the F10 setting
+
+The F10 menu's *L and R buttons* (`shoulder_buttons`) and the launcher share one choice for `l`, `r`, `l2` and `r2`:
+
+- F10 never touched: the launcher writes its preset for the four (L and R on the bumpers).
+- F10 set (in the game's own `settings.ini`, else the shared one) and none of the four bound in the launcher: the profile leaves the four lines out, so the F10 setting decides. The launcher shows *from the F10 setting*.
+- Any of the four bound in the launcher (or a generic controller set up): all four are written, with `shoulders = custom` (a line the game ignores). The launcher shows *overriding the F10 setting*. **Reset this profile** gives them back to F10.
+
+The launcher only reads `settings.ini`. A change made in F10 reaches a profile that still names the four lines at the next Play.
+
 L and R are the bumpers, as the game's own tables have them (L1, R1 on the PS3; L, R on the Vita). The triggers are the touch cursor's pair (`l2`, `r2`). The launcher writes these defaults into every profile it creates. Without any file the game uses its own default, which puts L and R on the triggers instead (`runtime/ui/padbind.h`).
 
 Keyboard defaults: `W` `S` `A` `D` move, `Space` Cross, `C` Circle, `F` Square, `E` Triangle, `Q` L, `R` R, `Return` Start, `Tab` Select, arrow keys the D-pad.
