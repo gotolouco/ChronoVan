@@ -76,11 +76,12 @@ const Reserved kRefused[] = {
     {SDL_SCANCODE_F8, "F8 switches how the mouse aims in the game."}};
 
 // DualShock 3 on Windows: SDL's own database line for the DirectInput PS3 pad, written out so the game gets it too
-// (SDL_GAMECONTROLLERCONFIG_FILE). Taken from the SDL3.dll that Project Nativ ships.
+// (SDL_GAMECONTROLLERCONFIG_FILE). Taken from the SDL3.dll that Project Nativ ships. platform: is required: SDL skips a line of a
+// mapping file without it (SDL_AddGamepadMapping takes one, so the launcher itself did not notice).
 const char *const kPs3Mapping =
     "030000004c0500006802000000000000,PS3 Controller,a:b2,b:b1,back:b9,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b12,"
     "leftshoulder:b6,leftstick:b10,lefttrigger:a3~,leftx:a0,lefty:a1,rightshoulder:b7,rightstick:b11,righttrigger:a4~,rightx:a2,"
-    "righty:a5,start:b8,x:b3,y:b0,";
+    "righty:a5,start:b8,x:b3,y:b0,platform:Windows,";
 
 const char *const kFamilyKey[] = {"xbox", "ps4", "ps3", "switch", "generic"};
 const Sint16 kStickThreshold = 20000;
@@ -934,6 +935,18 @@ int selftest(std::string &report) {
         check(g_cap.active && k.v[4] == "Space" && !g_notice.empty(), "F8 is refused and says why");
         cancel();
         g_profiles.erase("selftest");
+    }
+    {   // 1.4: the DualShock 3 line, loaded the way the game loads it (a mapping file), has every button the game needs
+        const std::string text = std::string(kPs3Mapping) + "\n";
+        SDL_AddGamepadMappingsFromIO(SDL_IOFromConstMem(text.data(), text.size()), true);
+        char *got = SDL_GetGamepadMappingForGUID(SDL_StringToGUID("030000004c0500006802000000000000"));
+        const std::string m = got ? got : "";
+        SDL_free(got);
+        bool all = !m.empty();
+        for (const char *need : {",a:", ",b:", ",x:", ",y:", ",leftshoulder:", ",rightshoulder:", ",lefttrigger:", ",righttrigger:",
+                                 ",start:", ",back:", ",leftstick:", ",rightstick:", ",dpup:", ",dpdown:", ",dpleft:", ",dpright:", ",leftx:", ",lefty:", ",rightx:", ",righty:"})
+            all = all && m.find(need) != std::string::npos;
+        check(all, "the PS3 mapping file loads with every button");
     }
     check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
     report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";
