@@ -30,10 +30,12 @@ Values are SDL names, never numbers:
 
 An action that is missing from a file takes its default. When two actions claim the same input, the first in the order above keeps it and the later one is unbound.
 
+The launcher treats a line with an unusable key or button the same way: only that action takes the standard one (or is left unbound when another action has it), one log line says which, and the file is written again. A file with a line that is not `key = value`, or with one input on two actions, is still set aside as `.bad`.
+
 ## What the game does with them
 
 - Keyboard: `kbscan_<action>` is resolved with `SDL_GetScancodeFromName` and matched against the event's `scancode`.
-- Host keys: F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game's own menu and shortcuts. If `keyboard.ini` names one, that action is left unbound. The same keys are refused by the F10 page when no map is in use.
+- Host keys: F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game's own menu and shortcuts. If `keyboard.ini` names one, that action is left unbound. The same keys are refused by the F10 page when no map is in use. F4 (FSR) and F8 (mouse aim) are shortcuts of the game too: the launcher refuses them for a new binding, and keeps a file that already names one (both things then happen on that key).
 - Pads: when a pad opens (`SDL_EVENT_GAMEPAD_ADDED`) the game loads `<guid>.ini`, or `default.ini`. When the pad in use is unplugged, another pad that is still connected takes over, with its own profile.
 - Anything unusable (an unreadable line, an unknown name, a host key, a duplicate) is written once to the game's log as `input map: <file>: <what>`, and that action takes its default.
 - The files are read again when the F10 menu closes and when a pad opens; they are not watched.

@@ -69,6 +69,12 @@ const Reserved kReserved[] = {
     {SDL_SCANCODE_F7, "F7 turns the rear camera's lamp on and off."}, {SDL_SCANCODE_F10, "F10 opens the game's menu."},
     {SDL_SCANCODE_F12, "F12 saves a picture of the frame."}};
 
+// Keys the game also acts on by itself (window.c): refused for a new binding only. A file that already names one still reads, so this
+// is not part of kReserved.
+const Reserved kRefused[] = {
+    {SDL_SCANCODE_F4, "F4 turns the game's anti-aliasing (FSR) on and off."},
+    {SDL_SCANCODE_F8, "F8 switches how the mouse aims in the game."}};
+
 // DualShock 3 on Windows: SDL's own database line for the DirectInput PS3 pad, written out so the game gets it too
 // (SDL_GAMECONTROLLERCONFIG_FILE). Taken from the SDL3.dll that Project Nativ ships.
 const char *const kPs3Mapping =
@@ -149,6 +155,12 @@ const Reserved *reserved_key(SDL_Scancode sc) {
     for (const Reserved &r : kReserved) if (r.sc == sc) return &r;
     return nullptr;
 }
+// why a new binding on this key is refused; nullptr: it is not
+const Reserved *refused_key(SDL_Scancode sc) {
+    if (const Reserved *r = reserved_key(sc)) return r;
+    for (const Reserved &r : kRefused) if (r.sc == sc) return &r;
+    return nullptr;
+}
 // a key name the game can read back: the name of a scancode, not a host key
 bool valid_key_value(const std::string &s) {
     if (s == "none") return true;
@@ -211,9 +223,12 @@ std::string serialize(const Profile &p) {
     return t;
 }
 
-// false: damaged, why says where. Actions the file does not name keep the preset. Unknown keys are ignored.
+// false: damaged, why says where. Actions the file does not name keep the preset. Unknown keys are ignored. A line with a key or
+// button that cannot be used costs only its own action, which takes the preset; why then says which.
 bool parse(const std::string &text, Profile &p, std::string &why) {
     to_preset(p);
+    why.clear();
+    std::vector<int> dropped;
     int line_no = 0;
     size_t pos = 0;
     while (pos <= text.size()) {
@@ -237,8 +252,10 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
         for (int i = 0; i < kActions; ++i) {
             if (key.substr(pre.size()) != acts(p.kind)[i].id) continue;
             if (!(p.kind == Kind::Keyboard ? valid_key_value(val) : valid_pad_value(val))) {
-                why = "line " + std::to_string(line_no) + ": " + key + " = " + val + " is not a usable " + (p.kind == Kind::Keyboard ? "key" : "button");
-                return false;
+                why += (why.empty() ? "" : "; ") + ("line " + std::to_string(line_no) + ": " + key + " = " + val + " is not a usable " +
+                                                    (p.kind == Kind::Keyboard ? "key" : "button"));
+                dropped.push_back(i);
+                continue;
             }
             p.v[i] = val;
         }
@@ -247,6 +264,9 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
     if (p.kind != Kind::Keyboard)
         for (int i : kShoulder) if (p.v[i] != kPadPreset[i]) p.custom = true;
     follow(p);
+    for (int a : dropped)   // the preset may be on another action by now: then this one is left unbound
+        for (int b = 0; b < kActions; ++b)
+            if (b != a && p.v[a] != "none" && p.v[a] == p.v[b]) p.v[a] = "none";
     // an input given to two actions is damage too: the game would unbind one of them
     for (int a = 0; a < kActions; ++a)
         for (int b = 0; b < a; ++b)
@@ -300,6 +320,7 @@ void load_or_create(Profile &p) {
     if (parse(text, p, why)) {
         p.exists = true;
         if (p.name.empty()) p.name = name;
+        if (!why.empty()) say("input: " + file_of(p.id) + ": " + why + ": the standard one is used for it");
         if (serialize(p) != text) { p.dirty = true; p.dirty_at = 0; }   // e.g. an older file that still names L and R under F10
         return;
     }
@@ -576,7 +597,7 @@ bool event(const SDL_Event &e) {
     if (p->kind == Kind::Keyboard) {
         if (!key_event) return pad_event;
         const SDL_Scancode sc = e.key.scancode;
-        if (const Reserved *r = reserved_key(sc)) { g_notice = std::string(r->why) + " It cannot be bound."; return true; }
+        if (const Reserved *r = refused_key(sc)) { g_notice = std::string(r->why) + " It cannot be bound."; return true; }
         const char *nm = SDL_GetScancodeName(sc);
         if (!nm || !*nm || SDL_GetScancodeFromName(nm) != sc) { g_notice = "That key has no name the game can read."; return true; }
         bind(*p, g_cap.action, nm);
@@ -779,12 +800,18 @@ int selftest(std::string &report) {
     }
     {   // a damaged file is refused, an unknown key is not
         Profile p; p.kind = Kind::Pad; std::string why;
-        check(!parse("padbind_cross = banana\n", p, why), "an unknown button name is damage");
+        check(parse("padbind_cross = banana\npadbind_square = north\npadbind_triangle = west\n", p, why) && !why.empty() &&
+              p.v[0] == "south" && p.v[2] == "north" && p.v[3] == "west", "an unknown button name costs only its own action");
+        check(parse("padbind_cross = banana\npadbind_circle = south\n", p, why) && p.v[0] == "none" && p.v[1] == "south",
+              "its preset taken by another action: left unbound");
         check(!parse("padbind_cross = south\npadbind_circle = south\n", p, why), "one input on two actions is damage");
         check(!parse("garbage\n", p, why), "a line without = is damage");
         check(parse("# c\nfoo = bar\npadbind_cross = north\npadbind_triangle = south\n", p, why) && p.v[0] == "north" && p.v[1] == "east", "unknown keys are ignored, missing actions keep the preset");
         Profile k; k.kind = Kind::Keyboard;
-        check(!parse("kbscan_cross = F10\n", k, why), "a host key in keyboard.ini is damage");
+        check(parse("kbscan_cross = F10\nkbscan_circle = V\n", k, why) && !why.empty() && k.v[4] == "Space" && k.v[5] == "V",
+              "a host key in keyboard.ini costs only its own action");
+        check(parse("kbscan_cross = F4\nkbscan_circle = F8\n", k, why) && why.empty() && k.v[4] == "F4" && k.v[5] == "F8",
+              "F4 and F8 already in a file are kept");
         check(parse("kbscan_cross = Left Shift\n", k, why) && k.v[4] == "Left Shift", "a named key reads");
     }
     {   // conflict: swap and replace
@@ -894,6 +921,19 @@ int selftest(std::string &report) {
         pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0); pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 30000);
         check(g_conflict.active, "after a release it does, on an input L2 or R2 holds too");
         drop_pad();
+    }
+    {   // 1.3: F4 and F8 cannot be bound from here
+        auto key = [](SDL_Scancode s) { SDL_Event e{}; e.type = SDL_EVENT_KEY_DOWN; e.key.scancode = s; event(e); };
+        Profile &k = g_profiles["selftest"];
+        k = Profile(); k.kind = Kind::Keyboard; k.id = "selftest"; to_preset(k);
+        begin_capture("selftest", 4);
+        key(SDL_SCANCODE_F4);
+        check(g_cap.active && k.v[4] == "Space" && !g_notice.empty(), "F4 is refused and says why");
+        g_notice.clear();
+        key(SDL_SCANCODE_F8);
+        check(g_cap.active && k.v[4] == "Space" && !g_notice.empty(), "F8 is refused and says why");
+        cancel();
+        g_profiles.erase("selftest");
     }
     check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
     report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";
