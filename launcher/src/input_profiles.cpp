@@ -101,7 +101,7 @@ struct Profile {
 struct Pad { SDL_JoystickID id; SDL_Gamepad *gp; std::string guid; };
 
 struct Capture { bool active = false; std::string id; int action = -1; };
-struct Wizard { bool active = false; std::string id; int step = 0; Profile backup; bool had_file = false; std::string text; };
+struct Wizard { bool active = false; std::string id; int step = 0; Profile backup; bool had_file = false; std::string text; std::vector<std::string> given; };
 struct Pending { std::string id; int action = -1, other = -1; std::string val; };
 
 void (*g_log)(const std::string &) = nullptr;
@@ -434,7 +434,8 @@ void bind(Profile &p, int a, const std::string &val) {
             g_notice = std::string("That input is ") + as[other].label + "; choose another.";
             return;   // the capture stays open
         }
-        if (g_wiz.active) {   // the wizard says what it took
+        // the wizard takes an input off the standard layout and says so; one the player already gave it is asked about
+        if (g_wiz.active && std::find(g_wiz.given.begin(), g_wiz.given.end(), val) == g_wiz.given.end()) {
             p.v[other] = "none";
             g_notice = std::string(as[other].label) + " was on that input and is now unbound.";
         } else {
@@ -612,7 +613,7 @@ bool event(const SDL_Event &e) {
     if (held || !pad_value_of_event(e, val)) return true;
     const int action = g_wiz.active ? kWizardAction[g_wiz.step] : g_cap.action;
     bind(*p, action, val);
-    if (g_wiz.active && !g_conflict.active && p->v[action] == val) wizard_next();
+    if (g_wiz.active && !g_conflict.active && p->v[action] == val) { g_wiz.given.push_back(val); wizard_next(); }
     return true;
 }
 
@@ -717,6 +718,7 @@ const Conflict &conflict() { return g_conflict; }
 void resolve(int choice) {
     Profile *p = by_id(g_pending.id);
     if (p && choice != 2 && g_pending.action >= 0) {
+        if (choice == 0 && g_wiz.active) g_wiz.given.push_back(p->v[g_pending.action]);   // a swap is the player's choice for both
         if (choice == 0) p->v[g_pending.other] = p->v[g_pending.action];   // swap: the other action gets what this one had
         else p->v[g_pending.other] = "none";
         p->v[g_pending.action] = g_pending.val;
@@ -725,9 +727,11 @@ void resolve(int choice) {
         g_notice.clear();
     }
     const bool wizard = g_wiz.active;
+    const std::string val = g_pending.val;
     g_conflict = Conflict();
     g_pending = Pending();
     if (!wizard) finish_capture();
+    else if (choice != 2) { g_wiz.given.push_back(val); wizard_next(); }   // cancel: the same step is asked again
 }
 
 bool begin_wizard(const std::string &id) {
@@ -947,6 +951,26 @@ int selftest(std::string &report) {
                                  ",start:", ",back:", ",leftstick:", ",rightstick:", ",dpup:", ",dpdown:", ",dpleft:", ",dpright:", ",leftx:", ",lefty:", ",rightx:", ",righty:"})
             all = all && m.find(need) != std::string::npos;
         check(all, "the PS3 mapping file loads with every button");
+    }
+    {   // 1.5: the same button for two wizard steps asks, it does not silently unbind the first
+        Profile &p = test_pad();
+        begin_wizard("selftest");
+        press(SDL_GAMEPAD_BUTTON_SOUTH); press(SDL_GAMEPAD_BUTTON_SOUTH);
+        check(g_conflict.active && g_wiz.step == 1 && p.v[0] == "south", "a button already given asks first");
+        resolve(2);
+        check(!g_conflict.active && g_wiz.step == 1 && p.v[0] == "south", "cancel asks the same step again");
+        press(SDL_GAMEPAD_BUTTON_SOUTH); resolve(0);
+        check(g_wiz.step == 2 && p.v[0] == "east" && p.v[1] == "south", "swap goes on to the next step");
+        press(SDL_GAMEPAD_BUTTON_EAST);
+        check(g_conflict.active && p.v[0] == "east", "the input a swap handed over asks too");
+        cancel();
+        check(!g_conflict.active && !g_wiz.active && g_pending.action < 0 && p.v[0] == "south", "cancelling with the prompt open restores the profile");
+        begin_wizard("selftest");
+        check(g_wiz.active && g_wiz.given.empty(), "a new run starts with nothing given");
+        press(SDL_GAMEPAD_BUTTON_SOUTH); press(SDL_GAMEPAD_BUTTON_SOUTH);
+        pad_removed(999);
+        check(!g_conflict.active && !g_wiz.active, "unplugging with the prompt open ends the setup");
+        g_profiles.erase("selftest");   // the fake pad is gone already
     }
     check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
     report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";
