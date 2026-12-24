@@ -1031,8 +1031,8 @@ void controls_panel() {
         ImGui::PopTextWrapPos();
     }
     ImGui::PushTextWrapPos(0);
-    if (input::capturing()) ImGui::TextDisabled("Esc cancels.");
-    else if (keys) ImGui::TextDisabled("Click a row, then press the key. F1 to F5, F7, F8, F10, F12 and Esc belong to the game's own menu and shortcuts.");
+    if (input::capturing()) ImGui::TextDisabled(keys ? "Esc cancels. Alt cannot be bound: in the game it frees the mouse cursor." : "Esc cancels.");
+    else if (keys) ImGui::TextDisabled("Click a row, then press the key. F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game's own menu and shortcuts.");
     else ImGui::TextDisabled("Click a row, then press the button. The sticks move and aim; L2 and R2 follow L and R.");
     ImGui::PopTextWrapPos();
     ImGui::BeginDisabled(input::capturing());

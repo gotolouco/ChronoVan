@@ -73,7 +73,9 @@ const Reserved kReserved[] = {
 // is not part of kReserved.
 const Reserved kRefused[] = {
     {SDL_SCANCODE_F4, "F4 turns the game's anti-aliasing (FSR) on and off."},
-    {SDL_SCANCODE_F8, "F8 switches how the mouse aims in the game."}};
+    {SDL_SCANCODE_F8, "F8 switches how the mouse aims in the game."},
+    {SDL_SCANCODE_LALT, "Alt frees the mouse cursor while the game runs."},
+    {SDL_SCANCODE_RALT, "Alt frees the mouse cursor while the game runs."}};
 
 // DualShock 3 on Windows: SDL's own database line for the DirectInput PS3 pad, written out so the game gets it too
 // (SDL_GAMECONTROLLERCONFIG_FILE). Taken from the SDL3.dll that Project Nativ ships. platform: is required: SDL skips a line of a
@@ -971,6 +973,20 @@ int selftest(std::string &report) {
         pad_removed(999);
         check(!g_conflict.active && !g_wiz.active, "unplugging with the prompt open ends the setup");
         g_profiles.erase("selftest");   // the fake pad is gone already
+    }
+    {   // 1.6: Alt cannot be bound from here, a file that already has it keeps it
+        auto key = [](SDL_Scancode s) { SDL_Event e{}; e.type = SDL_EVENT_KEY_DOWN; e.key.scancode = s; event(e); };
+        Profile &k = g_profiles["selftest"];
+        k = Profile(); k.kind = Kind::Keyboard; k.id = "selftest"; to_preset(k);
+        for (SDL_Scancode alt : {SDL_SCANCODE_LALT, SDL_SCANCODE_RALT}) {
+            begin_capture("selftest", 4);
+            key(alt);
+            check(g_cap.active && k.v[4] == "Space" && g_notice.find("Alt") == 0, "Alt is refused and says why");
+            cancel();
+        }
+        std::string why;
+        check(parse("kbscan_cross = Left Alt\n", k, why) && why.empty() && k.v[4] == "Left Alt", "Alt already in a file is kept");
+        g_profiles.erase("selftest");
     }
     check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
     report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";
