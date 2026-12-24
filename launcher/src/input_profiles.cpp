@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <map>
+#include <set>
 
 namespace input {
 namespace {
@@ -106,6 +107,8 @@ Conflict g_conflict;
 Pending g_pending;
 std::string g_notice;
 std::string g_prev_map, g_prev_cfg;
+// triggers being pulled (pad, axis): one pull is one press, however many axis events it sends
+std::set<std::pair<SDL_JoystickID, int>> g_pulled;
 std::string g_game_ini, g_shared_ini;
 int g_f10 = F10_UNSET;
 Uint64 g_f10_next = 0;
@@ -373,6 +376,8 @@ void pad_removed(SDL_JoystickID id) {
         const std::string guid = g_pads[i].guid;
         SDL_CloseGamepad(g_pads[i].gp);
         g_pads.erase(g_pads.begin() + i);
+        g_pulled.erase({id, SDL_GAMEPAD_AXIS_LEFT_TRIGGER});
+        g_pulled.erase({id, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER});
         const Profile *p = by_id(guid);
         say("input: controller removed: " + (p ? p->name : guid));
         if ((g_cap.active && g_cap.id == guid && !pad_connected(guid)) || (g_wiz.active && g_wiz.id == guid && !pad_connected(guid))) {
@@ -540,6 +545,14 @@ void update() {
 bool event(const SDL_Event &e) {
     if (e.type == SDL_EVENT_GAMEPAD_ADDED) { pad_added(e.gdevice.which); return false; }
     if (e.type == SDL_EVENT_GAMEPAD_REMOVED) { pad_removed(e.gdevice.which); return false; }
+    // followed even while nothing is being captured: a trigger already held when a capture starts does not count
+    bool held = false;
+    if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+        (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+        const std::pair<SDL_JoystickID, int> key{e.gaxis.which, e.gaxis.axis};
+        if (e.gaxis.value > kStickThreshold) held = !g_pulled.insert(key).second;
+        else if (e.gaxis.value < kStickThreshold / 2) g_pulled.erase(key);
+    }
     if (!g_cap.active && !g_wiz.active) return false;
     const bool pad_event = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION;
     const bool key_event = e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat;
@@ -574,7 +587,7 @@ bool event(const SDL_Event &e) {
     const SDL_JoystickID which = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? e.gbutton.which : e.gaxis.which;
     if (!from_target(which, id)) return true;
     std::string val;
-    if (!pad_value_of_event(e, val)) return true;
+    if (held || !pad_value_of_event(e, val)) return true;
     const int action = g_wiz.active ? kWizardAction[g_wiz.step] : g_cap.action;
     bind(*p, action, val);
     if (g_wiz.active && !g_conflict.active && p->v[action] == val) wizard_next();
@@ -852,6 +865,35 @@ int selftest(std::string &report) {
         g_profiles.erase("selftest");
         cancel();
         g_f10 = was;
+    }
+    // synthetic pad events through event(), as SDL would send them; 999 is a pad that exists only for these checks
+    auto press = [](SDL_GamepadButton b) { SDL_Event e{}; e.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN; e.gbutton.which = 999; e.gbutton.button = (Uint8)b; event(e); };
+    auto pull = [](SDL_GamepadAxis a, int v) { SDL_Event e{}; e.type = SDL_EVENT_GAMEPAD_AXIS_MOTION; e.gaxis.which = 999; e.gaxis.axis = (Uint8)a; e.gaxis.value = (Sint16)v; event(e); };
+    auto test_pad = []() -> Profile & {
+        g_pads.push_back({999, nullptr, "selftest"});
+        Profile &p = g_profiles["selftest"];
+        p = Profile(); p.kind = Kind::Pad; p.id = "selftest"; p.family = Family::Generic; to_preset(p);
+        return p;
+    };
+    auto drop_pad = []() { cancel(); g_pads.pop_back(); g_profiles.erase("selftest"); g_pulled.clear(); };
+    {   // 1.2: one trigger pull is one press
+        Profile &p = test_pad();
+        begin_wizard("selftest");
+        press(SDL_GAMEPAD_BUTTON_SOUTH); press(SDL_GAMEPAD_BUTTON_EAST);
+        pull(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 22000); pull(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767); pull(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 25000);
+        check(g_wiz.step == 3 && p.v[4] == "lefttrigger" && p.v[5] == "rightshoulder", "one pull answers one wizard step");
+        pull(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 0); pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 30000);
+        check(g_wiz.step == 4 && p.v[4] == "lefttrigger" && p.v[5] == "righttrigger", "the next pull answers the next step");
+        cancel();
+        check(p.v[4] == "leftshoulder" && p.v[5] == "rightshoulder", "cancel restores the profile");
+        p.family = Family::Xbox;
+        pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0); pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 30000);   // pulled before the capture
+        begin_capture("selftest", 0);
+        pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+        check(g_cap.active && !g_conflict.active && p.v[0] == "south", "a trigger already held does not answer a capture");
+        pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 0); pull(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 30000);
+        check(g_conflict.active, "after a release it does, on an input L2 or R2 holds too");
+        drop_pad();
     }
     check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
     report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";
