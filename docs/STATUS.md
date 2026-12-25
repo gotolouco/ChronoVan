@@ -5,7 +5,7 @@ _Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md
 
 | | |
 |---|---|
-| Release | [`v0.3.1`](https://github.com/gotolouco/ChronoVan/releases/tag/v0.3.1) |
+| Release | [`v0.3.2`](https://github.com/gotolouco/ChronoVan/releases/tag/v0.3.2) |
 | Title | Sly Cooper: Thieves in Time, PCSA00068 (USA) 1.00 |
 | Backend | Project Nativ `1707e50` (pinned in [`tools/nativ.lock`](../tools/nativ.lock)) |
 | Play build | `PCSA00068_shadow` (status `play` in [`builds.json`](../builds.json)) |
@@ -18,7 +18,7 @@ _Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md
 - 48 kHz audio; save and load through the game's menus.
 - 578 / 597 imports resolved (96.8 %); 116 / 116 shaders seen in play translate.
 - Front touch on the Binocucom icon with F3 / L3; rear touch with the right mouse button.
-- The launcher's Controls page sets the six F10 input options with the game closed (D79; not yet released).
+- The launcher's Controls page sets the six F10 input options with the game closed (D79).
 - Mouse buttons can be set in the launcher (D80; needs a game build; tried in the game on Windows on 2026-12-25; not yet released).
 - One-command build (`tools/build.ps1`), CI on pull requests, diagnostics ZIP for bug reports.
 - Instanced effects drawn correctly: `sceGxmDrawInstanced` honours the index wrap and per-instance streams
