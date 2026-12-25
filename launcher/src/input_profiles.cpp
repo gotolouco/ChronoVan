@@ -126,7 +126,8 @@ std::string g_prev_map, g_prev_cfg;
 // triggers being pulled (pad, axis): one pull is one press, however many axis events it sends
 std::set<std::pair<SDL_JoystickID, int>> g_pulled;
 std::string g_game_ini, g_shared_ini;
-const char *const kOptions[] = {"input_mode", "mouse_look", "raw_look", "mouse_sens", "mouse_invert", "shoulder_buttons"};
+const char *const kOptions[] = {"input_mode", "mouse_look", "raw_look", "mouse_sens", "mouse_invert", "shoulder_buttons",
+                                "frame_rate", "game_language"};
 std::map<std::string, std::string> g_options;   // what the two files said at the last read
 bool (*g_game_open)() = nullptr;
 std::vector<std::string> g_backups;
@@ -245,7 +246,15 @@ std::string ini_set(const std::string &text, const char *key, const std::string 
     return out + key + " = " + value + eol;
 }
 
+// this game's own choices: written to its own file, where the game's F10 menu keeps them, never to the one every game reads
+bool own_option(const std::string &key) { return key == "frame_rate" || key == "game_language"; }
+
 bool valid_option(const std::string &key, const std::string &v) {
+    if (key == "frame_rate") {
+        for (int fps : kFrameRates) if (v == std::to_string(fps)) return true;
+        return false;
+    }
+    if (key == "game_language") return !v.empty() && v.size() < 32 && v.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == std::string::npos;
     if (key == "input_mode") return v == "auto" || v == "pad" || v == "kbm";
     if (key == "mouse_look" || key == "raw_look" || key == "mouse_invert") return v == "0" || v == "1";
     if (key == "shoulder_buttons") return v == "triggers" || v == "bumpers";
@@ -662,11 +671,12 @@ bool set_option(const char *key, const std::string &value, std::string &why) {
         return false;
     }
     // A key is changed in every file that already names it (the game's own wins) and is never added to a second file; one that
-    // neither names goes to the shared file. Nothing is copied from one file to the other.
+    // neither names goes to the shared file, or to the game's when it is an own_option. Nothing is copied from one file to the other.
     const bool in_game = ini_value(game, key, old), in_shared = ini_value(shared, key, old);
     std::vector<std::pair<std::string, std::string>> writes;
-    if (!in_game || in_shared) writes.push_back({g_shared_ini, ini_set(shared, key, value)});
-    if (in_game) writes.push_back({g_game_ini, ini_set(game, key, value)});
+    const bool own_key = own_option(key);
+    if (in_shared || (!in_game && !own_key)) writes.push_back({g_shared_ini, ini_set(shared, key, value)});
+    if (in_game || own_key) writes.push_back({g_game_ini, ini_set(game, key, value)});
     if (!has_shared) SDL_CreateDirectory(g_shared_ini.substr(0, g_shared_ini.find_last_of("/\\")).c_str());
     // before the first change to a file that was there, a copy of it: never written over, and without it no change
     for (const auto &w : writes) {
@@ -1230,6 +1240,14 @@ int selftest(std::string &report) {
         check(set_option("raw_look", "1", why) && text(game) == own + "raw_look = 1\r\n" && text(shared) == "raw_look = 1\n" &&
               set_option("raw_look", "0", why) && text(game) == own + "raw_look = 0\r\n" && text(shared) == "raw_look = 0\n",
               "a key both have is changed in both");
+        put(shared, "mouse_look = 0\n");
+        check(set_option("frame_rate", "144", why) && set_option("frame_rate", "0", why) && set_option("game_language", "portuguese_br", why) &&
+              text(game) == own + "raw_look = 0\r\nframe_rate = 0\r\ngame_language = portuguese_br\r\n" && text(shared) == "mouse_look = 0\n",
+              "the frame rate and the language go to the game's own file");
+        check(option("frame_rate") == "0" && option("game_language") == "portuguese_br" &&
+              !set_option("frame_rate", "61", why) && !set_option("frame_rate", "", why) && !set_option("game_language", "../x", why) && !set_option("game_language", "", why),
+              "only the frame rates on the list, and only a language's name");
+        put(game, own + "raw_look = 0\r\n");
         put(shared, "raw_look = 1\n");
         check((load_options(), option("raw_look") == "0") && option("mouse_sens").empty(), "the game's own value is shown");
         g_f10 = F10_UNSET;

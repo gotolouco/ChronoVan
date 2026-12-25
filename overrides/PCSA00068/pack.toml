@@ -4,6 +4,9 @@
 NAME = "Sly Cooper: Thieves in Time™"
 TIER = "experimental"
 MODULES = "libc libgxm_es4 libgpu_es4 libfios2 libsmart"
+# the languages this release runs in: its own list (0x81839098: English, French, Latin American Spanish, Brazilian Portuguese),
+# the four it has voices for. The other GUI/Strings_*.str in Sly4.psarc are never loaded: any other system language gives English
+LANGUAGES = "english_us french spanish portuguese_br"
 # frame_rates: any frame rate, set by "frame_rate" in settings.ini (patches\frame_rates; 30 is the game's own)
 RUN_ENV = "RECOMP_GAME_OPTIONS=frame_rates"
 

@@ -19,6 +19,13 @@ bool read_text(const std::string &path, std::string &out);
 bool build_outdated(const std::string &root, const std::string &build);
 int build_outdated_selftest(std::string &report);   // writes under the current folder; returns the number of failures
 std::string json_string(const std::string &obj, const std::string &key);   // the first "key": "value" in obj, "" when none
+// the languages the game runs in: the pack's LANGUAGES (overrides\<title>\pack.toml), Nativ's names, in its order
+std::vector<std::string> pack_languages(const std::string &pack_text);
+const char *language_label(const std::string &name);   // its name in itself, UTF-8; nullptr: not one the launcher knows
+// the offered language for a system that prefers these codes ("pt", "en"), best first; the first one offered when none fits
+std::string match_language(const std::vector<std::string> &offered, const std::vector<std::string> &codes);
+std::vector<std::string> system_languages();           // the codes the player's system prefers
+int language_selftest(std::string &report);            // returns the number of failures
 std::string input_dir();                          // the keyboard and controller profiles (docs/INPUT_MAP.md), with a trailing separator; "": no user data folder
 std::string nativ_shared_settings();              // the settings.ini every Nativ game reads; "": no user data folder
 

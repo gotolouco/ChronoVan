@@ -60,6 +60,7 @@ const char *kSprites[] = {"base", "stamp_red", "stamp_green", "browse", "browse_
 SDL_Window *g_window = nullptr;
 SDL_GPUDevice *g_gpu = nullptr;
 Project g_project;
+std::vector<std::string> g_languages;   // what the game runs in (the pack's LANGUAGES); empty: no choice is shown
 Settings g_settings;
 bool g_ready = false;
 Job g_job;
@@ -952,12 +953,82 @@ void panel_frame(const char *title) {
     ImGui::SetCursorScreenPos(P(x + 16, y + 52));
 }
 
+// one of the game's own options, saved at once; what went wrong is shown under the options
+void put_option(const char *key, const std::string &value) {
+    std::string why;
+    g_option_error = input::set_option(key, value, why) ? "" : why;
+    if (why.empty()) return;
+    log_line("settings: " + why);
+    g_disk.next = 0;   // if it was a game starting, lock the rows now
+}
+
+// a label and its control in a two-column table
+void option_row(const char *label) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(label);
+    ImGui::TableNextColumn();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+}
+
+std::string auto_language() {
+    static const std::string l = match_language(g_languages, system_languages());   // (asked on every frame the panel is open)
+    return l;
+}
+
+// the language "Automatic" stands for, given to the game that starts next; a chosen one is in its settings.ini already
+void set_language_env() {
+    const std::string now = input::option("game_language");
+    if (now.empty() || now == "auto") SDL_setenv_unsafe("RECOMP_GAME_LANGUAGE", auto_language().c_str(), 1);
+}
+
+// frame rate and language: the values of the game's F10 menu, in the same settings.ini; greyed out while the game is open
+void game_panel_rows() {
+    const bool open = g_task == Task::Play || disk().game, installed = disk().installed;
+    ImGui::BeginDisabled(open || !installed);
+    if (ImGui::BeginTable("game", 2, ImGuiTableFlags_SizingStretchProp)) {
+        option_row("Frame rate");
+        auto name = [](int fps) { return fps == 0 ? std::string("Uncapped") : fps == 30 ? std::string("30 (original)") : std::to_string(fps); };
+        const std::string rate = input::option("frame_rate");
+        const int now = rate.empty() ? 30 : SDL_atoi(rate.c_str());   // as the game reads it
+        if (ImGui::BeginCombo("##fps", name(now).c_str())) {
+            for (int fps : input::kFrameRates)
+                if (ImGui::Selectable(name(fps).c_str(), fps == now)) put_option("frame_rate", std::to_string(fps));
+            ImGui::EndCombo();
+        }
+        if (!g_languages.empty()) {
+            option_row("Language");
+            const std::string lang = input::option("game_language");
+            const std::string automatic = std::string("Automatic (") + language_label(auto_language()) + ")";
+            const char *shown = std::find(g_languages.begin(), g_languages.end(), lang) == g_languages.end() ? automatic.c_str() : language_label(lang);
+            if (ImGui::BeginCombo("##language", shown)) {
+                if (ImGui::Selectable(automatic.c_str(), shown == automatic.c_str())) put_option("game_language", "auto");
+                for (const std::string &l : g_languages)
+                    if (ImGui::Selectable(language_label(l), l == lang)) put_option("game_language", l);
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::EndTable();
+    }
+    ImGui::EndDisabled();
+    ImGui::PushTextWrapPos(0);
+    if (!installed) ImGui::TextDisabled("Build the game first.");
+    else if (open) ImGui::TextDisabled("Close the game to change this.");
+    else ImGui::TextDisabled("Text, voices and subtitles. Used from the next time you press Play.");
+    if (!g_option_error.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAmber), "%s", g_option_error.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+}
+
 void settings_panel() {
     panel_frame("Settings");
     ImGui::BeginChild("settings", ImVec2(S(360), S(kPanelH - 66)), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     ImGui::PushFont(font(false), S(15));
     const ImVec4 gold(0.91f, 0.69f, 0.23f, 1);
     bool changed = false;
+    ImGui::TextColored(gold, "Game");
+    game_panel_rows();
     ImGui::TextColored(gold, "Launcher");
     changed |= ImGui::Checkbox("Animations", &g_settings.animations);
     changed |= ImGui::Checkbox("Minimise the launcher while playing", &g_settings.minimize_on_play);
@@ -1002,7 +1073,7 @@ void settings_panel() {
     if (ImGui::Button("Releases page")) SDL_OpenURL(kReleases);
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Graphics and language are in the game's own F10 menu. Keys, buttons and mouse options are set here.");
+    ImGui::TextDisabled("Graphics options are in the game's own F10 menu.");
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
     ImGui::EndChild();
@@ -1012,25 +1083,12 @@ void settings_panel() {
 // F10's input options, the same values in the same settings.ini (input::set_option); greyed out while the game is open
 void game_options(const input::Device &sel) {
     const bool open = g_task == Task::Play || disk().game;
-    auto put = [](const char *key, const std::string &value) {
-        std::string why;
-        g_option_error = input::set_option(key, value, why) ? "" : why;
-        if (why.empty()) return;
-        log_line("input: " + why);
-        g_disk.next = 0;   // if it was a game starting, lock the rows now
-    };
+    const auto put = put_option;
     auto on = [](const char *key, bool def) {   // as the game reads it (atoi)
         const std::string v = input::option(key);
         return v.empty() ? def : SDL_atoi(v.c_str()) != 0;
     };
-    auto row = [](const char *label) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label);
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-    };
+    const auto row = option_row;
 
     ImGui::BeginDisabled(open || input::capturing());
     if (ImGui::BeginTable("options", 2, ImGuiTableFlags_SizingStretchProp)) {
@@ -1553,6 +1611,8 @@ bool app_init(SDL_Window *window, SDL_GPUDevice *gpu) {
     }
 
     g_settings.load();
+    std::string pack;
+    if (read_text(g_project.path(std::string("overrides") + kSep + g_project.title_id + kSep + "pack.toml"), pack)) g_languages = pack_languages(pack);
     input::set_settings_files(g_project.game_settings(), nativ_shared_settings());
     // asked again at the moment of writing: the second-old answer of disk() is for drawing only
     input::set_game_probe([] { return g_task == Task::Play || engine_process_running("game_host.exe"); });
@@ -1708,8 +1768,10 @@ void app_frame() {
     bool play_started = false;
     if (play_pressed) {   // the game reads the profiles from the folder named in its environment (docs/INPUT_MAP.md)
         input::set_game_env();
+        set_language_env();
         play_started = run(Task::Play, "phase2_play_manual.ps1", play_args(), "Game running...");
         input::clear_game_env();
+        SDL_unsetenv_unsafe("RECOMP_GAME_LANGUAGE");
     }
     if (play_started && g_settings.minimize_on_play) SDL_MinimizeWindow(g_window);
 

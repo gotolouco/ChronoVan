@@ -22,6 +22,7 @@ int main(int argc, char **argv) {
         std::string report;
         int bad = input::selftest(report);
         bad += build_outdated_selftest(report);
+        bad += language_selftest(report);
         SDL_SaveFile(argv[2], report.data(), report.size());
         return bad;
     }
