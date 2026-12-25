@@ -13,7 +13,7 @@ Written and played on Windows:
 
 Before the release:
 
-- [ ] Play the current build with the limit at 30: the logs of the new builds do not show that setting yet.
+- [x] Play the current build with the limit at 30: a steady 30.0 for almost 6 minutes (2026-12-25).
 - [ ] Run `tools\phase2_syntax_check.ps1` on Windows.
 - [x] Update the pages that said the game runs at 30 FPS only: the README, the [FAQ](FAQ.md) and
   [LIMITATIONS.md](LIMITATIONS.md).

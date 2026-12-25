@@ -14,7 +14,7 @@ _Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md
 ## Works
 - Boot, menus, cutscenes and free play; 20,000+ frame runs without a crash.
 - 30 FPS paced (30 mean, min 29.9, `bench.ps1 -Mode paced` on the play build, 2026-12-17; Ryzen 5 5500 + Radeon RX 7600);
-  about 81 FPS unpaced.
+  about 81 FPS unpaced. The v0.4.0 build held 30.0 for almost 6 minutes of play by hand (2026-12-25).
 - 48 kHz audio; save and load through the game's menus.
 - 578 / 597 imports resolved (96.8 %); 116 / 116 shaders seen in play translate.
 - Front touch on the Binocucom icon with F3 / L3; rear touch with the right mouse button.
