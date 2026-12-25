@@ -179,6 +179,25 @@ std::string Project::save_dir() const {
     return library + s + "decrypted" + s + title_id + s + "recomp" + s + "fs" + s + "savedata0";
 }
 
+std::string Project::game_settings() const {
+    std::string s(1, kSep);
+    return library + s + "decrypted" + s + title_id + s + "recomp" + s + "settings.ini";
+}
+
+// where the runtime looks for it (tools/nativ/runtime/core/main.c): SDL_GetPrefPath("ProjectNativ", "Nativ"), Roaming on Windows
+std::string nativ_shared_settings() {
+#ifdef _WIN32
+    const char *roaming = SDL_getenv("APPDATA");
+    return roaming && *roaming ? std::string(roaming) + "\\ProjectNativ\\Nativ\\settings.ini" : "";
+#else
+    char *pref = SDL_GetPrefPath("ProjectNativ", "Nativ");
+    if (!pref) return "";
+    const std::string f = std::string(pref) + "settings.ini";
+    SDL_free(pref);
+    return f;
+#endif
+}
+
 // the launcher's own folder in the user's data: Local, not Roaming (SDL_GetPrefPath's place), because it holds this machine's paths and
 // pads. Everything the launcher keeps for the player is under it, and this is the one place that names it.
 static std::string data_dir() {

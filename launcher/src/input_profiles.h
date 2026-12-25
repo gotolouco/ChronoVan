@@ -32,6 +32,17 @@ constexpr int kActions = 16;
 const char *family_name(Family f);
 const Action *actions(Kind kind);          // kActions entries, in the file's order
 
+// the game's settings.ini and the shared one, the files F10 writes. Call before init.
+void set_settings_files(const std::string &game, const std::string &shared);
+// F10's input options (input_mode, mouse_look, raw_look, mouse_sens, mouse_invert, shoulder_buttons), read from and written
+// to those files: the launcher keeps no copy of its own. option() is the value the game would use, "" when neither file
+// names it. set_option() changes that one value and nothing else, and refuses while the probe says the game is open. Before the
+// first change to a settings.ini it copies it to settings.ini.bak; backups() names the copies that exist.
+std::string option(const char *key);
+bool set_option(const char *key, const std::string &value, std::string &why);
+void set_game_probe(bool (*open)());
+const std::vector<std::string> &backups();
+void reload_settings();                     // reads the two files again at the next update
 void init(void (*log)(const std::string &line));
 void shutdown();                           // writes what is waiting, closes the pads
 bool event(const SDL_Event &e);            // every SDL event; true: used by a capture, do not pass it on
@@ -43,6 +54,9 @@ std::vector<Device> devices();             // keyboard, pads by family (connecte
 bool find(const std::string &id, Device &out);
 std::string value(const std::string &id, int action);   // as stored: "south", "W", "none"
 std::string label(const std::string &id, int action);   // as read: "B (bottom)" on a Switch Pro, "Space"
+// L, R, L2 and R2 of a pad profile: "from the F10 setting", "overriding the F10 setting", or "" (nothing to say)
+const char *shoulder_note(const std::string &id, int action);
+bool own_shoulders(const std::string &id);                // the profile has its own L and R: F10's choice does not reach it
 
 bool begin_capture(const std::string &id, int action);  // false: not a Guest action, or no such device
 void cancel();                                           // ends a capture, a conflict prompt or the wizard

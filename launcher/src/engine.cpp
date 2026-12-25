@@ -238,6 +238,19 @@ static void kill_tree(DWORD pid, ULONGLONG born) {
     if (HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, pid)) { TerminateProcess(h, 1); CloseHandle(h); }
 }
 
+bool engine_process_running(const char *exe) {
+    wchar_t want[MAX_PATH];
+    if (!MultiByteToWideChar(CP_UTF8, 0, exe, -1, want, MAX_PATH)) return false;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W e;
+    e.dwSize = sizeof e;
+    bool found = false;
+    for (BOOL ok = Process32FirstW(snap, &e); ok && !found; ok = Process32NextW(snap, &e)) found = _wcsicmp(e.szExeFile, want) == 0;
+    CloseHandle(snap);
+    return found;
+}
+
 bool engine_build_alive(unsigned long pid, long long started) {
     HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid) : nullptr;
     if (!p) return false;
@@ -378,6 +391,7 @@ int Job::interrupt_result() { return helper_code_; }
 int engine_send_ctrl_c(const char *) { return 1; }
 
 bool engine_build_alive(unsigned long, long long) { return false; }   // shortcut: Windows only, Phase 2 has its own engine
+bool engine_process_running(const char *) { return false; }           // shortcut: the same
 
 bool Job::attach(unsigned long) { return false; }
 

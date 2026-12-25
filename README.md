@@ -101,8 +101,10 @@ Your saves and how to back them up: [docs/player-guide.md](docs/player-guide.md)
 ## Controls
 
 Controllers work out of the box (PlayStation 4/5, PlayStation 3, Xbox, Switch Pro; any other pad gets a short set-up
-in the launcher). Change any key or button in the launcher, under **Settings > Keyboard and controllers**. The game's
-**F10** menu, *Controls* page, shows them but does not change them when the game is started from the launcher.
+in the launcher). Change keys and buttons in the launcher, under **Settings > Keyboard and controllers**; Start and
+Select are fixed, and so are a controller's sticks and stick clicks. When the game is started from the launcher, the game's **F10** menu, *Controls* page,
+shows the bindings but does not change them, except **L and R buttons** (until you bind L, R, L2 or R2 in the launcher).
+The mouse options and **L and R buttons** can also be changed on the launcher's page, with the game closed.
 Every pad has the same layout: the bottom face button jumps (A on Xbox, B on a Switch Pro). The full table, with the
 Vita and PS3 originals, is in [docs/player-guide.md](docs/player-guide.md).
 
@@ -111,11 +113,11 @@ Vita and PS3 originals, is in [docs/player-guide.md](docs/player-guide.md).
 | D-pad | Arrow keys | D-pad |
 | Left / right stick | W A S D / mouse | Sticks |
 | Cross / Circle / Square / Triangle | Space / C / F / E | Same buttons / A, B, X, Y |
-| L / R | Q / R, or mouse buttons | L1 / R1 (LB / RB) |
+| L / R | Q / R, or right / left mouse button | L1 / R1 (LB / RB) |
 | Start / Select | Enter / Tab | Options / Share (Menu / View) |
 | Binocucom (front touch icon) | **F3** | **L3** (stick click) |
 | Front touch panel | Alt + click or drag | Touchpad, or hold L2 (LT) + stick cursor |
-| Rear touch panel | Right mouse button | Touchpad with R2 (RT) held |
+| Rear touch panel | Alt + right click or drag | Touchpad with R2 (RT) held |
 | Motion sensor | — | DualShock 4 / DualSense gyro; R3 recentres |
 
 | Key | Action |
@@ -124,7 +126,7 @@ Vita and PS3 originals, is in [docs/player-guide.md](docs/player-guide.md).
 | F1 | On-screen FPS |
 | F2 | Render scale 1x to 6x |
 
-F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game; the launcher does not let you assign them to anything else.
+F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game; the launcher does not let you assign them to anything else.
 
 ## Known issues
 
