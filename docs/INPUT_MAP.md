@@ -14,7 +14,7 @@ Every file is `key = value` lines, one per line. `#` and `;` start a comment lin
 
 | File | Holds | Chosen when |
 |---|---|---|
-| `keyboard.ini` | `kbscan_<action> = <SDL scancode name>` | always |
+| `keyboard.ini` | `kbscan_<action> = <SDL scancode name>` and `mousebind_<button> = <action>` | always |
 | `<guid>.ini` | `padbind_<action> = <SDL gamepad button name>`, and two lines the launcher keeps for itself (`name`, `family`), which the game ignores | `<guid>` is `SDL_GUIDToString` of the pad in use |
 | `default.ini` | the same keys as `<guid>.ini` | the pad in use has no file of its own |
 | `ps3_mapping.txt` | one SDL gamepad mapping line for a DualShock 3 | read by SDL through `SDL_GAMECONTROLLERCONFIG_FILE`, which the launcher sets next to `RECOMP_INPUT_MAP` |
@@ -28,6 +28,12 @@ Values are SDL names, never numbers:
 - A key is an `SDL_Scancode` name such as `W`, `Space`, `Left Shift` or `Keypad 7`. Scancodes are physical positions, so a layout change (AZERTY, for example) does not move the binding. `none` means unbound. A name the game cannot read means the action's default key.
 - A pad input is an `SDL_GamepadButton` name from `runtime/ui/padbind.h` (`south`, `east`, `west`, `north`, `back`, `start`, `leftstick`, `rightstick`, `leftshoulder`, `rightshoulder`, `dpup`, `dpdown`, `dpleft`, `dpright`, `misc1`, `touchpad`), or `lefttrigger`, `righttrigger`, or `none`. A name the game cannot read means the action's default input.
 
+The mouse buttons are written the other way round from the keys and pads: the button is the name on the left, the action is the value. There are five buttons and many actions, and a button has exactly one, so there is nothing to resolve. The launcher says so in a comment above each block of `keyboard.ini`.
+
+- A button is `left`, `right`, `middle`, `x1` or `x2` (the two side buttons), as in `mousebind_middle = cross`.
+- A value is `cross`, `circle`, `square`, `triangle`, `l`, `r`, `up`, `down`, `left`, `right` or `none`. Movement, `start` and `select` cannot be given to a button. Two buttons may have the same action.
+- A missing line takes its default: `left` is `r`, `right` is `l`, the other three are `none`.
+
 An action that is missing from a file takes its default. When two actions claim the same input, the first in the order above keeps it and the later one is unbound.
 
 The launcher treats a line with an unusable key or button the same way: only that action takes the standard one (or is left unbound when another action has it), one log line says which, and the file is written again. A file with a line that is not `key = value`, or with one input on two actions, is still set aside as `.bad`.
@@ -35,6 +41,7 @@ The launcher treats a line with an unusable key or button the same way: only tha
 ## What the game does with them
 
 - Keyboard: `kbscan_<action>` is resolved with `SDL_GetScancodeFromName` and matched against the event's `scancode`.
+- Mouse buttons: `mousebind_<button>` applies only while the game holds the mouse (Mouse look on, the F10 menu closed, Alt not held). Without it, a left click touches the front panel and a right click the rear one, whatever the lines say. While a swipe or a two-finger turn is asked for, the left button does that and not its action. `none` takes away the action only, not these touches. The wheel cannot be bound.
 - Host keys: F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game's own menu and shortcuts. If `keyboard.ini` names one, that action is left unbound. The same keys are refused by the F10 page when no map is in use. F4 (FSR) and F8 (mouse aim) are shortcuts of the game too: the launcher refuses them for a new binding, and keeps a file that already names one (both things then happen on that key). The same goes for Alt, which frees the mouse cursor while the game runs.
 - Pads: when a pad opens (`SDL_EVENT_GAMEPAD_ADDED`) the game loads `<guid>.ini`, or `default.ini`. When the pad in use is unplugged, another pad that is still connected takes over, with its own profile.
 - Anything unusable (an unreadable line, an unknown name, a host key, a duplicate) is written once to the game's log as `input map: <file>: <what>`, and that action takes its default.
@@ -88,8 +95,8 @@ The launcher's Controls page edits the same `settings.ini` lines as F10. It stor
 
 L and R are the bumpers, as the game's own tables have them (L1, R1 on the PS3; L, R on the Vita). The triggers are the touch cursor's pair (`l2`, `r2`). The launcher writes these defaults into every profile it creates. Without any file the game uses its own default, which puts L and R on the triggers instead (`runtime/ui/padbind.h`).
 
-Keyboard defaults: `W` `S` `A` `D` move, `Space` Cross, `C` Circle, `F` Square, `E` Triangle, `Q` L, `R` R, `Return` Start, `Tab` Select, arrow keys the D-pad.
+Keyboard defaults: `W` `S` `A` `D` move, `Space` Cross, `C` Circle, `F` Square, `E` Triangle, `Q` L, `R` R, `Return` Start, `Tab` Select, arrow keys the D-pad. Mouse defaults: left button R, right button L.
 
 ## Changing the format
 
-The format above is version 1. A change to a key name, a value or the folder needs a new version number in the first comment line and a note in `DECISIONS.md`, because both the launcher and the patched game read it.
+The format above is version 1. A change to a key name, a value or the folder needs a new version number in the first comment line and a note in `DECISIONS.md`, because both the launcher and the patched game read it. Added lines keep version 1: the `mousebind_` lines (D80) are one such case, as a game without them ignores them and a file without them has the defaults.

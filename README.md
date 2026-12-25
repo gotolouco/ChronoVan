@@ -113,7 +113,7 @@ Vita and PS3 originals, is in [docs/player-guide.md](docs/player-guide.md).
 | D-pad | Arrow keys | D-pad |
 | Left / right stick | W A S D / mouse | Sticks |
 | Cross / Circle / Square / Triangle | Space / C / F / E | Same buttons / A, B, X, Y |
-| L / R | Q / R, or right / left mouse button | L1 / R1 (LB / RB) |
+| L / R | Q / R, or right / left mouse button (changeable in the launcher) | L1 / R1 (LB / RB) |
 | Start / Select | Enter / Tab | Options / Share (Menu / View) |
 | Binocucom (front touch icon) | **F3** | **L3** (stick click) |
 | Front touch panel | Alt + click or drag | Touchpad, or hold L2 (LT) + stick cursor |

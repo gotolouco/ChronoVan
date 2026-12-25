@@ -11,6 +11,8 @@ decision log ([DECISIONS.md](../DECISIONS.md), index in [decisions/INDEX.md](dec
 | Other unimplemented imports | Partial | 578 / 597 imports resolved (96.8 %); 3 stubs are called in every run (listed in `gaps.json`), 16 others were never reached by any probe | No crash or visible effect seen in 20,000+ frame runs |
 | Front touch, Binocucom icon | Works with a shortcut | A mouse tap is Alt + click; the icon tap is mapped to F3 / L3 (`patches/touch_hotkey`, D34, D41) | Use F3 / L3 to open the Binocucom |
 | Rear touch | Works | Right mouse button, or the controller touchpad with R1 held | Not tested beyond scripted taps (D33) |
+| Mouse buttons | Works with limits | Five buttons can be set in the launcher, and only while the game holds the mouse; the wheel cannot be bound (D80) | Use a key |
+| DualShock 3 | Untested on hardware | The mapping and the profile are covered by the launcher's selftest only; no real pad has been tried | Use another pad if it misbehaves |
 | Lighting: hard-edged shapes | Fixed | Shadow quad near Sly (D53, D55); shards, laser rectangle and light cones came from instanced draws (`patches/gxm_instancing`, D69) | None seen on the play build |
 | Lighting: lamp glow | Partial | F32M shadow / glow input read as F32; atlas fix in the play build (D52, D54) | Glow strength may be slightly off |
 | Run-to-run repeatability | Limited | Two identical runs differ even on the fixed clock (D28, D47) | Pixel A/B only works on still scenes |

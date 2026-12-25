@@ -24,7 +24,7 @@ From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** wh
 | D-pad | Arrow keys |
 | Left / right stick | W A S D / mouse |
 | Cross / Circle / Square / Triangle | Space / C / F / E |
-| L / R | Q / R; while the mouse looks, also the right / left mouse button |
+| L / R | Q / R; while the mouse looks, also the right / left mouse button (as it comes; see below) |
 | Start / Select | Enter / Tab |
 | Front touch | Alt + click or drag |
 | Rear touch | Alt + right click or drag |
@@ -37,6 +37,8 @@ From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** wh
 | Capture one frame | F12 |
 | Smoothing (FSR) off and on | F4 |
 | Mouse aim: Direct or Stick | F8 |
+
+**Mouse buttons.** As it comes, the left button is R and the right button is L. In the launcher, **Settings > Keyboard and controllers > Keyboard > Mouse buttons** gives the left, right, middle and two side buttons one action each (Cross, Circle, Square, Triangle, L, R, a D-pad direction, or None). This works only while the game holds the mouse: Mouse look on and Alt not held. Alt + click still touches, and swipe or turn prompts still use the left button, whatever you choose, None included. The wheel cannot be bound. The F10 menu does not show the mouse buttons.
 
 Alt frees the mouse cursor while the game runs. F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game, so the launcher does not assign them to anything else.
 
@@ -56,11 +58,13 @@ The first two columns are the game's own tables (PlayStation Vita and PlayStatio
 | Swing the cane | Square | Square | F | Square | X | Y |
 | Interact, pickpocket, ninja spire jump | Circle | Circle | C | Circle | B | A |
 | Special attack (hold) | Triangle | Triangle | E | Triangle | Y | X |
-| Run, paraglide (hold) | R | R1 | R, or the left mouse button | R1 | RB | R |
-| Smoke bomb, costume menu | L | L1 / L2 | Q, or the right mouse button | L1 | LB | L |
+| Run, paraglide (hold) | R | R1 | R, or the left mouse button* | R1 | RB | R |
+| Smoke bomb, costume menu | L | L1 / L2 | Q, or the right mouse button* | L1 | LB | L |
 | Binocucom | Touch screen icon | R3 | F3 | L3 | Left stick click | Left stick click |
 | Pause | Start | Start | Enter | Options | Menu | + |
 | Map and status | Select | Select | Tab | Share | View | - |
+
+\* As it comes; see **Mouse buttons** above.
 
 The Vita's compass and waypoint are on its rear touchpad (L3 on the PS3). With a mouse, the front touch is Alt + click and the rear touch is Alt + right click. L2 and R2 on a pad move the touch cursor.
 

@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-24._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
+_Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
 ([DECISIONS.md](../DECISIONS.md), indexed in [decisions/INDEX.md](decisions/INDEX.md)).
 
 | | |
@@ -19,6 +19,7 @@ _Last updated: 2026-12-24._ Short dashboard; the details live in [LIMITATIONS.md
 - 578 / 597 imports resolved (96.8 %); 116 / 116 shaders seen in play translate.
 - Front touch on the Binocucom icon with F3 / L3; rear touch with the right mouse button.
 - The launcher's Controls page sets the six F10 input options with the game closed (D79; not yet released).
+- Mouse buttons can be set in the launcher (D80; needs a game build; not yet tried in the game, not yet released).
 - One-command build (`tools/build.ps1`), CI on pull requests, diagnostics ZIP for bug reports.
 - Instanced effects drawn correctly: `sceGxmDrawInstanced` honours the index wrap and per-instance streams
   (`patches/gxm_instancing`, D69, in every build set). Gone on the play build: the yellow shards around Sly, the dark
