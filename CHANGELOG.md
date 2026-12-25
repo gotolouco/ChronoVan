@@ -2,7 +2,26 @@
 
 All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build hashes are printed by `tools\build.ps1`.
 
-## [Unreleased]
+## [v0.3.2] - 26/12/25
+
+**From v0.3.1, no rebuild is needed:** nothing in `patches/` or `overrides/` changed.
+
+Not yet tried on real hardware: a DualShock 3, and the set-up steps for an unrecognised controller.
+
+### Added
+- The launcher's Controls page sets the F10 input options: play with, mouse look, mouse aim, mouse sensitivity and invert vertical look on the keyboard's page, **L and R buttons** on a controller's page. They are the same settings as F10's, and can be changed only with the game closed. Before its first change to a `settings.ini`, the launcher keeps a copy of it as `settings.ini.bak` (D79).
+- Christmas: falling snow and a string of lights from 20 December to 6 January, by the PC's clock. **Settings > Animations** turns them off.
+
+### Changed
+- **L and R may move.** If you picked Triggers or Bumpers under **F10 > Controls > L and R buttons** and nothing changed, that choice takes effect the next time you press Play. It does not if you bound L, R, L2 or R2 in the launcher. If you never used that row, nothing changes.
+
+### Fixed
+- The F10 menu's **L and R buttons** choice had no effect on a game started from the launcher. It now applies until you bind L, R, L2 or R2 in the launcher (D78).
+- Controller setup: one trigger pull counted as several presses, and a button given to two steps silently left the first one with none. It now counts once, and asks.
+- A keyboard or controller profile with one unusable line was set aside as a whole. Only that line is dropped now.
+- The DualShock 3 mapping file the launcher writes was ignored by the game (no `platform:` field).
+- F4, F8 and Alt can no longer be picked as new keys: the game uses them. A profile that already has one keeps it.
+- Docs: the rear touch is Alt + right click (without Alt, the right button is L). Correction to v0.3: not every button can be remapped, Start and Select are fixed, and so are a controller's sticks, L3 and R3.
 
 ## [v0.3.1] - 26/12/21
 

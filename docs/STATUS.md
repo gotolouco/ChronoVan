@@ -1,11 +1,11 @@
 # Status
 
-_Last updated: 2026-12-22._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
+_Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md](LIMITATIONS.md) and the decision log
 ([DECISIONS.md](../DECISIONS.md), indexed in [decisions/INDEX.md](decisions/INDEX.md)).
 
 | | |
 |---|---|
-| Release | [`v0.2`](https://github.com/gotolouco/ChronoVan/releases/tag/v0.2) |
+| Release | [`v0.3.2`](https://github.com/gotolouco/ChronoVan/releases/tag/v0.3.2) |
 | Title | Sly Cooper: Thieves in Time, PCSA00068 (USA) 1.00 |
 | Backend | Project Nativ `1707e50` (pinned in [`tools/nativ.lock`](../tools/nativ.lock)) |
 | Play build | `PCSA00068_shadow` (status `play` in [`builds.json`](../builds.json)) |
@@ -18,6 +18,7 @@ _Last updated: 2026-12-22._ Short dashboard; the details live in [LIMITATIONS.md
 - 48 kHz audio; save and load through the game's menus.
 - 578 / 597 imports resolved (96.8 %); 116 / 116 shaders seen in play translate.
 - Front touch on the Binocucom icon with F3 / L3; rear touch with the right mouse button.
+- The launcher's Controls page sets the six F10 input options with the game closed (D79).
 - One-command build (`tools/build.ps1`), CI on pull requests, diagnostics ZIP for bug reports.
 - Instanced effects drawn correctly: `sceGxmDrawInstanced` honours the index wrap and per-instance streams
   (`patches/gxm_instancing`, D69, in every build set). Gone on the play build: the yellow shards around Sly, the dark
@@ -36,7 +37,8 @@ _Last updated: 2026-12-22._ Short dashboard; the details live in [LIMITATIONS.md
   on a laptop whose hardware is not recorded (clean builds); a rebuild on the desktop, about 7 min. The last stage (`build_build`, compiling) is about 20 min of a first install.
 - The ChronoVan folder can be moved after the install (D75); tried on the laptop on 2026-12-21.
 - The launcher updates itself (beta, D76, `tools\update.ps1`). Tried on Windows on 2026-12-22:
-  selftest, update from a zip, roll back, repair and a refused download. A download from GitHub that installs is still open.
+  selftest, update from a zip, roll back, repair, a refused download, and downloads of v0.3.1 from GitHub that installed,
+  from PowerShell and from the button.
 
 ## Not supported
 PSN online features, Cross-Save cloud, AR camera: see [LIMITATIONS.md](LIMITATIONS.md).

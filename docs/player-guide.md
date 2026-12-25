@@ -24,10 +24,10 @@ From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** wh
 | D-pad | Arrow keys |
 | Left / right stick | W A S D / mouse |
 | Cross / Circle / Square / Triangle | Space / C / F / E |
-| L / R | Q / R, or mouse buttons |
+| L / R | Q / R; while the mouse looks, also the right / left mouse button |
 | Start / Select | Enter / Tab |
 | Front touch | Alt + click or drag |
-| Rear touch | Right mouse button, same way |
+| Rear touch | Alt + right click or drag |
 | **Binocucom** (tap on its icon) | **F3** |
 | Debug / settings menu | F10 or Esc |
 | On-screen stats | F1 (cycles: off, FPS, full) |
@@ -35,9 +35,15 @@ From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** wh
 | Mark the log and keep the last 180 frames | F5 |
 | Bug mark: screenshot of the frame and a save copy | F11 |
 | Capture one frame | F12 |
+| Smoothing (FSR) off and on | F4 |
+| Mouse aim: Direct or Stick | F8 |
+
+Alt frees the mouse cursor while the game runs. F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game, so the launcher does not assign them to anything else.
 
 ## Controller
-Keys and buttons are changed in the launcher: **Settings > Keyboard and controllers**. The F10 menu's *Controls* page shows them but does not change them. Gyro on DualShock 4 / DualSense; R3 recentres it. L3 also opens the Binocucom.
+Keys and buttons are changed in the launcher: **Settings > Keyboard and controllers**. Start and Select are fixed, and so are a controller's sticks, L3 and R3. The F10 menu's *Controls* page shows the bindings but does not change them, with one exception: **L and R buttons** (Triggers or Bumpers). A choice made there is used, at the latest from the next time you press Play, until you bind L, R, L2 or R2 in the launcher; from then on the launcher's bindings are used. Resetting to the standard layout hands the choice back to F10. **L and R buttons** (on a controller's page) and the mouse options (play with, mouse look, mouse aim, sensitivity, invert; on the keyboard's page) can also be changed in the launcher, with the game closed. They are the same settings as F10's, not a second copy. Project Nativ shares them between its games, so changing one, here or in F10, changes it in every Nativ game on this PC ([FAQ](FAQ.md#do-the-mouse-options-affect-other-games)).
+
+Gyro on DualShock 4 / DualSense; R3 recentres it. L3 also opens the Binocucom.
 
 ## What each control does
 The first two columns are the game's own tables (PlayStation Vita and PlayStation 3). The others are the standard layout of this port, the one the launcher starts every profile with. SDL names the face buttons by position, so the bottom button is the jump button on every pad: A on Xbox, Cross on PlayStation, B on a Switch Pro.
@@ -50,13 +56,13 @@ The first two columns are the game's own tables (PlayStation Vita and PlayStatio
 | Swing the cane | Square | Square | F | Square | X | Y |
 | Interact, pickpocket, ninja spire jump | Circle | Circle | C | Circle | B | A |
 | Special attack (hold) | Triangle | Triangle | E | Triangle | Y | X |
-| Run, paraglide (hold) | R | R1 | R, or a mouse button | R1 | RB | R |
-| Smoke bomb, costume menu | L | L1 / L2 | Q, or a mouse button | L1 | LB | L |
+| Run, paraglide (hold) | R | R1 | R, or the left mouse button | R1 | RB | R |
+| Smoke bomb, costume menu | L | L1 / L2 | Q, or the right mouse button | L1 | LB | L |
 | Binocucom | Touch screen icon | R3 | F3 | L3 | Left stick click | Left stick click |
 | Pause | Start | Start | Enter | Options | Menu | + |
 | Map and status | Select | Select | Tab | Share | View | - |
 
-The Vita's compass and waypoint are on its rear touchpad (L3 on the PS3). On the keyboard the front touch is Alt + click and the rear touch is the right mouse button, as in the table above. L2 and R2 on a pad move the touch cursor.
+The Vita's compass and waypoint are on its rear touchpad (L3 on the PS3). With a mouse, the front touch is Alt + click and the rear touch is Alt + right click. L2 and R2 on a pad move the touch cursor.
 
 ## Saves
 They live in `%LOCALAPPDATA%\ProjectNativ\Nativ\library\decrypted\PCSA00068\recomp\fs\savedata0`.

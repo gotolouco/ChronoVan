@@ -45,6 +45,13 @@ checks its SHA-256, replaces its own files and starts again. Your saves, builds,
 update changed the game's patches, **Play** stays off until you press **Rebuild**. Settings has **Roll back to vX**.
 From v0.3 or older, download the new zip once by hand. More: [LIMITATIONS.md](LIMITATIONS.md#the-updater-beta).
 
+### Do the mouse options affect other games?
+Yes. **Play with**, the mouse options and **L and R buttons** live in Project Nativ's shared `settings.ini`
+(`%APPDATA%\ProjectNativ\Nativ\`), so a change made in the launcher or in F10 reaches every Project Nativ game on this PC,
+unless a game's own `settings.ini` names that option. Before its first change the launcher copies the file to
+`settings.ini.bak` beside it. To go back, close the game and copy that file over `settings.ini`; this takes every Nativ
+game back to the copy.
+
 ### The game window closed by itself.
 Read `...\recomp\session.log` (or `logs\40_play_manual_<stamp>.log`). A "missed function" line means the analysis
 needs a reseed: run `tools\phase2_reseed.ps1`.

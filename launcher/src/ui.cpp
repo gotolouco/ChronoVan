@@ -110,7 +110,8 @@ bool g_confetti = false;    // install finished: burst on the next frame
 // facts for the info panel, read again after every job and settings change
 struct Info { std::string version, built, last_played, saves; } g_info;
 // build_installed and nativ_ready look at the disk: asked once a second, not every frame (#11); refresh_info() asks again
-struct Disk { bool installed = false, nativ = false; std::string missing; Uint64 next = 0; } g_disk;
+struct Disk { bool installed = false, nativ = false, game = false; std::string missing; Uint64 next = 0; } g_disk;
+std::string g_option_error;   // why the last change on the Controls page was not saved
 ImFont *g_font = nullptr, *g_font_bold = nullptr;
 
 std::mutex g_pick_mu;           // SDL may call the file dialog callback on another thread
@@ -197,6 +198,12 @@ const Disk &disk() {
     if (SDL_GetTicks() >= g_disk.next) {
         g_disk.installed = g_project.build_installed(play_build());
         g_disk.nativ = g_project.nativ_ready(g_disk.missing);
+        const bool game = engine_process_running("game_host.exe");
+        if (game != g_disk.game) {
+            input::reload_settings();              // the rows lock or unlock on what the files hold now
+            if (!game) g_option_error.clear();     // "the game just started" is over once it has closed
+        }
+        g_disk.game = game;
         g_disk.next = SDL_GetTicks() + 1000;
     }
     return g_disk;
@@ -943,11 +950,89 @@ void settings_panel() {
     if (ImGui::Button("Releases page")) SDL_OpenURL(kReleases);
     ImGui::Spacing();
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Graphics and language are in the game's own F10 menu. Keys and buttons are set here.");
+    ImGui::TextDisabled("Graphics and language are in the game's own F10 menu. Keys, buttons and mouse options are set here.");
     ImGui::PopTextWrapPos();
     ImGui::PopFont();
     ImGui::EndChild();
     if (changed) g_settings.save();
+}
+
+// F10's input options, the same values in the same settings.ini (input::set_option); greyed out while the game is open
+void game_options(const input::Device &sel) {
+    const bool open = g_task == Task::Play || disk().game;
+    auto put = [](const char *key, const std::string &value) {
+        std::string why;
+        g_option_error = input::set_option(key, value, why) ? "" : why;
+        if (why.empty()) return;
+        log_line("input: " + why);
+        g_disk.next = 0;   // if it was a game starting, lock the rows now
+    };
+    auto on = [](const char *key, bool def) {   // as the game reads it (atoi)
+        const std::string v = input::option(key);
+        return v.empty() ? def : SDL_atoi(v.c_str()) != 0;
+    };
+    auto row = [](const char *label) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+    };
+
+    ImGui::BeginDisabled(open || input::capturing());
+    if (ImGui::BeginTable("options", 2, ImGuiTableFlags_SizingStretchProp)) {
+        if (sel.kind == input::Kind::Keyboard) {
+            row("Play with");
+            static const char *const modes[] = {"auto", "pad", "kbm"};
+            const std::string now = input::option("input_mode");
+            int mode = now == "pad" ? 1 : now == "kbm" ? 2 : 0;
+            if (ImGui::Combo("##mode", &mode, "Automatic\0Controller\0Keyboard & mouse\0")) put("input_mode", modes[mode]);
+
+            row("Mouse look");
+            bool look = on("mouse_look", true);
+            if (ImGui::Checkbox("##look", &look)) put("mouse_look", look ? "1" : "0");
+
+            row("Mouse aim");
+            int aim = on("raw_look", true) ? 0 : 1;
+            if (ImGui::Combo("##aim", &aim, "Direct\0Stick\0")) put("raw_look", aim == 0 ? "1" : "0");
+
+            row("Mouse sensitivity");
+            static float sens = 1.0f;
+            static bool held = false;
+            if (!held) sens = input::option("mouse_sens").empty() ? 1.0f : (float)SDL_atof(input::option("mouse_sens").c_str());
+            ImGui::SliderFloat("##sens", &sens, 0.1f, 5.0f, "%.2fx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+            held = ImGui::IsItemActive();
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                char v[16];
+                SDL_snprintf(v, sizeof v, "%.2f", sens);
+                put("mouse_sens", v);
+            }
+
+            row("Invert vertical look");
+            bool invert = on("mouse_invert", false);
+            if (ImGui::Checkbox("##invert", &invert)) put("mouse_invert", invert ? "1" : "0");
+        } else {
+            // never chosen in F10: the launcher's profiles use the bumpers, so that is what is shown
+            row("L and R buttons");
+            const bool triggers = input::option("shoulder_buttons") == "triggers";
+            if (ImGui::RadioButton("Triggers", triggers)) put("shoulder_buttons", "triggers");
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Bumpers", !triggers)) put("shoulder_buttons", "bumpers");
+        }
+        ImGui::EndTable();
+    }
+    ImGui::EndDisabled();
+    ImGui::PushTextWrapPos(0);
+    if (open) ImGui::TextDisabled("Close the game to change this.");
+    else ImGui::TextDisabled("The same settings as the game's F10 menu.");
+    if (input::own_shoulders(sel.id))
+        ImGui::TextDisabled("This profile has its own L and R, so this choice does not change it.");
+    for (const std::string &bak : input::backups()) ImGui::TextDisabled("Copy from before the launcher's first change: %s", bak.c_str());
+    if (!input::backups().empty()) ImGui::TextDisabled("To go back, close the game and copy it over the settings.ini beside it.");
+    if (!g_option_error.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAmber), "%s", g_option_error.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Separator();
 }
 
 // Controls: the profile list (keyboard, controllers by family, default) and the selected profile's actions. Clicking a row waits for the
@@ -1005,6 +1090,7 @@ void controls_panel() {
         if (ImGui::Button("Cancel set up")) input::cancel();
     }
     const bool editable = sel.ready && !input::wizard_active();
+    game_options(sel);
     if (ImGui::BeginTable("map", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
         for (int i = 0; i < input::kActions; ++i) {
             const bool guest = acts[i].role == input::Role::Guest;
@@ -1020,6 +1106,7 @@ void controls_panel() {
             if (waiting) ImGui::TextColored(amber, "%s", keys ? "Press a key..." : "Press a button...");
             else if (guest) ImGui::TextUnformatted(input::label(sel.id, i).c_str());
             else ImGui::TextDisabled("%s", input::label(sel.id, i).c_str());
+            if (const char *note = input::shoulder_note(sel.id, i); *note) ImGui::TextDisabled("%s", note);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -1030,8 +1117,8 @@ void controls_panel() {
         ImGui::PopTextWrapPos();
     }
     ImGui::PushTextWrapPos(0);
-    if (input::capturing()) ImGui::TextDisabled("Esc cancels.");
-    else if (keys) ImGui::TextDisabled("Click a row, then press the key. F1, F2, F3, F5, F7, F10, F12 and Esc belong to the game's own menu and shortcuts.");
+    if (input::capturing()) ImGui::TextDisabled(keys ? "Esc cancels. Alt cannot be bound: in the game it frees the mouse cursor." : "Esc cancels.");
+    else if (keys) ImGui::TextDisabled("Click a row, then press the key. F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game's own menu and shortcuts.");
     else ImGui::TextDisabled("Click a row, then press the button. The sticks move and aim; L2 and R2 follow L and R.");
     ImGui::PopTextWrapPos();
     ImGui::BeginDisabled(input::capturing());
@@ -1375,6 +1462,9 @@ bool app_init(SDL_Window *window, SDL_GPUDevice *gpu) {
     }
 
     g_settings.load();
+    input::set_settings_files(g_project.game_settings(), nativ_shared_settings());
+    // asked again at the moment of writing: the second-old answer of disk() is for drawing only
+    input::set_game_probe([] { return g_task == Task::Play || engine_process_running("game_host.exe"); });
     input::init(log_line);
     refresh_info();
     g_ask_running = running_build(g_lock);
