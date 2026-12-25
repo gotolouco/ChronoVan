@@ -635,3 +635,31 @@ Finding: the mouse options could only be set from inside the game, and the launc
 Pick: the Controls page edits `input_mode`, `mouse_look`, `raw_look`, `mouse_sens`, `mouse_invert` and `shoulder_buttons` in the `settings.ini` files the game reads, one key at a time, leaving every other byte as it was. A key named by the game's own file is written there (and in the shared one if that names it too); any other goes to the shared file. The rows are disabled, and a write is refused, while the launcher runs the game or any `game_host.exe` is running. Matching any `game_host.exe` is on purpose: the shared file belongs to Nativ, not to this title, so another Nativ game is also a reason to lock. When a game starts with the page open, the files are read again and the rows lock; a change made before they lock is refused with a message. The six keys are Nativ's shared ones, so a change reaches every Nativ game. Before the first change to a `settings.ini` that exists, it is copied to `settings.ini.bak`; the copy is never written over, and without it nothing is changed. A file holding NUL bytes (UTF-16) is refused. This corrects two sentences of D78: the launcher now writes `settings.ini`, and the L and R row is not a second toggle, because it edits the same key and stores no value of its own.
 Reason: one value, stored in one place, editable from both. A table of mouse settings owned by the launcher was rejected: two stores would disagree. Writing with the game open was rejected: the game saves the same files. Writing the values again when the game closes was rejected: it could undo a change made in F10.
 Rollback: remove the `game_options()` call in `launcher/src/ui.cpp`. The files stay valid for F10.
+
+## [2026-12-25 01:00] D80 - The mouse buttons are set in keyboard.ini, button first
+
+Finding: left was R and right was L in the game's code, the middle and side buttons did nothing, and no file or menu could change it.
+Pick: `keyboard.ini` gains `mousebind_<left|right|middle|x1|x2> = <action or none>`, read by `patches/input_map` and set on the launcher's keyboard page, which shows what is in effect and goes back to left R, right L on reset. The button is the name and the action the value, the other way round from `kbscan_`: there are five buttons, each has one action, and no conflict can arise. The format stays version 1, as only lines were added. The bindings act only while the game holds the mouse. Alt + click touch and the swipe and turn gestures stay on the physical left and right buttons. The F10 menu drops "(also the ... mouse button)" from L and R, and "left button R, right button L" from the Mouse look row, always: the game cannot tell whether the launcher is in use. The game only reads `keyboard.ini`, so a save in F10 cannot drop the lines. A release that changes `patches/` already marks the build stale, which keeps an old game from silently ignoring the new lines. A git checkout sets no mark: build the game after pulling this.
+Reason: an action-first capture, like the keys, was rejected: it needs click capture and conflict handling for five inputs. A plain left/right swap was rejected: it costs the same rebuild and leaves the other buttons idle. The mouse wheel was left out: it has no held state.
+Rollback: revert the input_map patch and the launcher's rows. Older launchers drop the `mousebind_` lines the next time they write `keyboard.ini`; the game then uses the defaults.
+
+## [2026-12-25 04:55] D81 - The launcher is decorated at Christmas
+
+Finding: the maintainer asked for a Christmas look in the launcher, active only at Christmas, in v0.3.2.
+Pick: from 20 December to 6 January, by the PC's local clock, the launcher draws falling snow and a string of lights in place of the drifting dust. It is draw-list code in `launcher/src/ui.cpp`: no assets and nothing clickable, behind the controls. Settings > Animations off removes it. The season's bounds are checked at compile time.
+Reason: a 24-25 December window would reach almost nobody who updates on release day; 6 January is when decorations come down. A switch of its own was rejected: Animations already covers it.
+Rollback: revert the commit; nothing is stored on disk.
+
+## [2026-12-25 06:15] D82 - The launcher compares the build with its inputs
+
+Finding: only the launcher's updater marked a build as old (`logs\build_stale`). After a zip extracted by hand or a `git pull`, Play started a build made from other patches.
+Pick: `tools\build.ps1` keeps the files it built from (`patches\set.json`, the applied patches, `overrides\<title>\pack.toml`) in `out\<build>.inputs`. The launcher compares them with the files in the folder, ignoring line endings; a difference, a missing file or no copies shows the Rebuild notice and keeps Play off. The launcher no longer reads `logs\build_stale`; the updater still writes it for older launchers.
+Reason: a mark written by whoever changes the files misses every other way of changing them, and file times are reset by extraction and checkout. Comparing contents also clears the notice after a rollback to the patches the build was made from.
+Rollback: revert the commit; `out\<build>.inputs` can be deleted.
+
+## [2026-12-25 06:50] D83 - A rollback past the input copies deletes them
+
+Finding: v0.3.2's `build.ps1` keeps no copies (D82). After a rollback to it and a rebuild there, `out\<build>.inputs` still described the build made before, so a later launcher called the old build current.
+Pick: `update.ps1 -Rollback` deletes `out\*.inputs` when the restored `tools\build.ps1` does not write them (it looks for the text `$dest.inputs`; the updater selftest fails if `build.ps1` loses it). If they cannot be deleted, the rollback still succeeds and says so. The launcher also leaves the comparison alone while an update or a rollback is running, as it does during a build.
+Reason: the copies cannot be restored, since the older version never writes any. The cost is one rebuild that was not needed for someone who rolls back and updates again without rebuilding. Rolling back between two versions that write copies keeps them.
+Rollback: revert the commit.

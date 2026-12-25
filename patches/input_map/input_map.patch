@@ -1,6 +1,32 @@
+diff --git a/runtime/ui/window.c b/runtime/ui/window.c
+index 6d6554b..de9aa12 100644
 --- a/runtime/ui/window.c
 +++ b/runtime/ui/window.c
-@@ -162,7 +162,7 @@
+@@ -147,7 +147,22 @@ static uint64_t rel_since_us;              /* when the capture last began (rel_o
+ static int mouse_dx_q8, mouse_dy_q8;       /* motion since a raw-look hook last took it, x256 (atomics) */
+ static int look_dx_q8, look_dy_q8;         /* the same motion, for the right-stick stand-in (this thread) */
+ static volatile uint64_t raw_taken_us;     /* when a raw-look hook last took the motion */
+-static int kbm_lmb, kbm_rmb;               /* captured mouse buttons held (R, L) */
++/* the mouse buttons while the pointer is captured, in SDL's order (SDL_BUTTON_LEFT = 1 ... X2 = 5). Left is R and right is L
++ * unless the launcher's keyboard.ini says otherwise (RECOMP_INPUT_MAP: mousebind_<button> = <action> or none) */
++enum { MB_N = 5 };
++static const char *const mb_key[MB_N] = {"mousebind_left", "mousebind_middle", "mousebind_right", "mousebind_x1", "mousebind_x2"};
++static uint32_t mb_bit[MB_N] = {RTRIG, 0, LTRIG, 0, 0};   /* what each button gives */
++static uint32_t mb_held[MB_N];                            /* what it gave when it went down, and so what its release takes back */
++static void mouse_button(int sdl_button, int dn) {
++	const int b = sdl_button - 1;
++	if (b < 0 || b >= MB_N) return;
++	const uint32_t was = mb_held[b];
++	mb_held[b] = dn ? mb_bit[b] : 0;
++	if (dn) { buttons |= mb_held[b]; return; }
++	uint32_t still = 0; for (int i = 0; i < MB_N; i++) still |= mb_held[i];   /* two buttons may give one action */
++	buttons &= ~(was & ~still);
++}
++static void mouse_release_all(void) { for (int i = 0; i < MB_N; i++) { buttons &= ~mb_held[i]; mb_held[i] = 0; } }
+ /* Tilt (motion.c's virtual pad): Uncharted's balance beams and river slide are steered by tilting the Vita, and
+  * keyboard and mouse have no gyro. In a tilt section (window_tilt_tick: the section's per-frame update, hooked in
+  * hooks.c) movement is restricted, so the move-left/right keys (A / D) tilt -- easing to a full tilt while held,
+@@ -162,13 +177,13 @@ static float tilt;                         /* radians, positive = the right side
   * while these keep coming and lapses 0.25 s after the last (a paused game stops them too) */
  void window_tilt_tick(int kind) { tilt_kind = kind; __atomic_store_n(&tilt_tick_ns, SDL_GetTicksNS(), __ATOMIC_RELAXED); }
  enum { KB_MOVE_UP, KB_MOVE_DOWN, KB_MOVE_LEFT, KB_MOVE_RIGHT };   /* the first four bindings: the left stick */
@@ -9,19 +35,28 @@
  static KbBind kb_binds[] = {
  	{"bind_move_up", "Move forward (left stick)", "W", 0}, {"bind_move_down", "Move back", "S", 0},
  	{"bind_move_left", "Move left", "A", 0}, {"bind_move_right", "Move right", "D", 0},
-@@ -193,6 +193,64 @@
+ 	{"bind_cross", "Cross", "Space", CROSS}, {"bind_circle", "Circle", "C", CIRCLE},
+ 	{"bind_square", "Square", "F", SQUARE}, {"bind_triangle", "Triangle", "E", TRIANGLE},
+-	{"bind_l", "L (also the right mouse button)", "Q", LTRIG}, {"bind_r", "R (also the left mouse button)", "R", RTRIG},
++	{"bind_l", "L", "Q", LTRIG}, {"bind_r", "R", "R", RTRIG},
+ 	{"bind_start", "Start", "Return", START}, {"bind_select", "Select", "Tab", SELECT},
+ 	{"bind_up", "D-pad up", "Up", UP}, {"bind_down", "D-pad down", "Down", DOWN},
+ 	{"bind_left", "D-pad left", "Left", LEFT}, {"bind_right", "D-pad right", "Right", RIGHT},
+@@ -193,6 +208,78 @@ static const char *pb_get(const char *key, void *u) { return settings_has(key) ?
  /* a binding changes in the shared settings, or in this game's own file when it has its own ("bindings_own") */
  static int binds_own(void) { return settings_int("bindings_own", 0) != 0; }
  static void bind_put(const char *key, const char *v) { if (binds_own()) settings_set_own(key, v); else settings_set_str(key, v); }
 +/* RECOMP_INPUT_MAP=<dir>: the launcher's keyboard and controller profiles are then the only source of the bindings (settings.ini's bind_*
 + * and padbind_* are ignored; the menu's Controls page shows them and changes nothing). Files in <dir>, settings.ini's own kind of line (key = value):
 + *   keyboard.ini  kbscan_<action> = an SDL scancode name ("W", "Space", "Left Shift") or none; absent: the default key. Keys by position, not by letter.
++ *                 mousebind_<button> (left middle right x1 x2) = a button action (cross ... right) or none: here the button is the name
++ *                 on the left, the action the value. Absent: left = r, right = l, the others none.
 + *   <guid>.ini    padbind_<action> = an SDL gamepad button name (padbind.h) or none; <guid> is SDL_GUIDToString of the pad in use;
 + *                 default.ini when that pad has no file of its own. Absent: the default (padbind.h).
 + * A line or name that cannot be used is logged once and that action takes its default; a host key (F1 F2 F3 F5 F7 F10 F12 Esc) is never taken.
 + * A scripted run (RECOMP_HEADLESS) ignores the variable. shortcut: files are read again when the menu closes and when a pad is plugged
 + * in, not watched; upgrade if the launcher needs live edits. */
-+typedef struct { char k[40][32], v[40][32]; int n; } ImFile;
++typedef struct { char k[48][32], v[48][32]; int n; } ImFile;
 +static const char *im_dir(void) {
 +	static const char *d = (const char *)1;
 +	if (d == (const char *)1) { d = getenv("RECOMP_INPUT_MAP"); if (!d || !*d || getenv("RECOMP_HEADLESS")) d = NULL; }
@@ -45,7 +80,7 @@
 +	for (int ln = 1; fgets(line, sizeof line, fp); ln++) {
 +		char *s = im_trim(line), *eq = strchr(s, '=');
 +		if (!*s || *s == '#' || *s == ';') continue;
-+		if (!eq || f->n == 40) { snprintf(what, sizeof what, "line %d ignored", ln); im_warn(name, what); continue; }
++		if (!eq || f->n == 48) { snprintf(what, sizeof what, "line %d ignored", ln); im_warn(name, what); continue; }
 +		*eq = 0; snprintf(f->k[f->n], sizeof f->k[0], "%s", im_trim(s)); snprintf(f->v[f->n], sizeof f->v[0], "%s", im_trim(eq + 1)); f->n++;
 +	}
 +	fclose(fp);
@@ -66,6 +101,18 @@
 +		for (int j = 0; j < i && sc != SDL_SCANCODE_UNKNOWN; j++) if (kb_binds[j].sc == sc) { snprintf(what, sizeof what, "%s = %s is taken by %s, left unbound", k, v ? v : "", kb_binds[j].key); im_warn("keyboard.ini", what); sc = SDL_SCANCODE_UNKNOWN; }
 +		kb_binds[i].sc = sc; kb_binds[i].kc = sc != SDL_SCANCODE_UNKNOWN ? SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false) : SDLK_UNKNOWN;
 +	}
++	for (int b = 0; b < MB_N; b++) {
++		const char *v = im_get(mb_key[b], &kf);
++		uint32_t bit = b == 0 ? RTRIG : b == 2 ? LTRIG : 0;   /* no line: left is R, right is L */
++		if (v && !strcasecmp(v, "none")) bit = 0;
++		else if (v) {
++			int i = 0;   /* a button action: not the stick (no bit), not Start or Select */
++			while (i < KB_N && (!kb_binds[i].bit || kb_binds[i].bit == START || kb_binds[i].bit == SELECT || strcasecmp(v, kb_binds[i].key + 5))) i++;
++			if (i < KB_N) bit = kb_binds[i].bit;
++			else { snprintf(what, sizeof what, "%s = %s is not a button action, the default is used", mb_key[b], v); im_warn("keyboard.ini", what); }
++		}
++		mb_bit[b] = bit;
++	}
 +	snprintf(fn, sizeof fn, "%s.ini", im_guid);
 +	if (!im_guid[0] || !im_read(fn, &pf)) { snprintf(fn, sizeof fn, "default.ini"); im_read(fn, &pf); }
 +	for (int i = 0; i < pf.n; i++) if (!strncmp(pf.k[i], "padbind_", 8) && pb_input_parse(pf.v[i]) == -2) { snprintf(what, sizeof what, "%s = %s is not a button name, the default is used", pf.k[i], pf.v[i]); im_warn(fn, what); }
@@ -74,7 +121,7 @@
  static void kb_reload(void) {   /* the bindings from settings (at start, and when the menu closes: a rebind may have changed them) */
  	for (int i = 0; i < KB_N; i++) {
  		char b[48]; const char *name = settings_str(kb_binds[i].key, kb_binds[i].def, b, sizeof b);
-@@ -201,28 +259,31 @@
+@@ -201,28 +288,31 @@ static void kb_reload(void) {   /* the bindings from settings (at start, and whe
  	}
  	char sb[16]; shoulders_swapped = !strcmp(settings_str("shoulder_buttons", "triggers", sb, sizeof sb), "bumpers");
  	char pb[32]; pb_resolve(&pbind, pb_get, pb, shoulders_swapped); pb_loaded = 1;
@@ -108,7 +155,7 @@
  	for (int a = 0; a < PBA_N; a++) { char k[24]; pb_key(a, k, sizeof k); if (binds_own()) settings_set_own(k, ""); else settings_set_str(k, ""); }
  	settings_save(); kb_reload();
  }
-@@ -230,7 +291,7 @@
+@@ -230,7 +320,7 @@ int window_binds_own(void) { return binds_own(); }
  /* "Different buttons for this game": on, this game's file gets a copy of the buttons in use (keys and controller), which
   * the shared set no longer moves; off, that copy is dropped and the shared set reads again */
  void window_binds_set_own(int on) {
@@ -117,7 +164,7 @@
  	if (on) {
  		if (!pb_loaded) kb_reload();
  		settings_set_own("bindings_own", "1");
-@@ -285,7 +346,7 @@
+@@ -285,7 +375,7 @@ static void raw_look_toggle(void) {
  	window_set_raw_look(!window_raw_look());
  	overlay_toast_titled("Mouse aim", raw_look ? "Direct: the game turns as far as the mouse moves [F8]" : "Stick: the mouse drives the right stick [F8]", 3.0);
  }
@@ -126,7 +173,7 @@
  
  /* ---- aspect modes (the overlay's Display page, settings key "aspect"): how the Vita's 960x544
   * picture meets a window of any other shape. fit (today's default): letterbox, the whole picture
-@@ -1200,7 +1261,7 @@
+@@ -1200,7 +1290,7 @@ void window_run(void *(*fn)(void *), void *arg) {
  			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F7) { extern void camera_light_toggle(void); camera_light_toggle(); }   /* the rear camera's lamp (camera.c: Uncharted's hold-it-to-the-light puzzles) */
  			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.key == SDLK_F2) { extern void gfx_gpu_render_scale_cycle(void); gfx_gpu_render_scale_cycle(); }   /* the GPU backend's internal resolution, 1x -> 2x -> ... -> 6x, from the next frame */
  			if ((e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) || e.type == SDL_EVENT_KEY_UP) {   /* the bound keys (kb_binds) */
@@ -135,7 +182,7 @@
  				if (i >= 0) {
  					kb_binds[i].held = dn;
  					if (kb_binds[i].bit && !display_pstv_active()) { if (dn) buttons |= kb_binds[i].bit; else buttons &= ~kb_binds[i].bit; }   /* (the PS TV layout: a controller's only, kbm_used) */
-@@ -1214,8 +1275,15 @@
+@@ -1214,8 +1304,15 @@ void window_run(void *(*fn)(void *), void *arg) {
  				int a = SDL_GamepadHasSensor(pad, SDL_SENSOR_ACCEL) && SDL_SetGamepadSensorEnabled(pad, SDL_SENSOR_ACCEL, true);
  				pad_gyro = g && a;
  				fprintf(stderr, "gamepad: %s%s%s\n", SDL_GetGamepadName(pad) ? SDL_GetGamepadName(pad) : "?", SDL_GetNumGamepadTouchpads(pad) > 0 ? ", touchpad" : "", pad_gyro ? ", gyro" : "");
@@ -151,9 +198,39 @@
  			if (e.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE) {
  				if (e.gsensor.sensor == SDL_SENSOR_ACCEL) motion_feed_accel(e.gsensor.data, e.gsensor.sensor_timestamp);
  				else if (e.gsensor.sensor == SDL_SENSOR_GYRO) motion_feed_gyro(e.gsensor.data, e.gsensor.sensor_timestamp);
+@@ -1249,7 +1346,7 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 			 * the window's edges after any touch of the pad (Alt still frees it; a nudge under a few points doesn't count) */
+ 			if (!rel_on && e.type == SDL_EVENT_MOUSE_MOTION && !overlay_mouse_captured() && settings_int("mouse_look", 1) &&
+ 			    fabsf(e.motion.xrel) + fabsf(e.motion.yrel) > 3.0f && !(SDL_GetModState() & SDL_KMOD_ALT)) { kbm_auto = 1; snprintf(kbm_why, sizeof kbm_why, "the mouse, not captured"); }
+-			if (rel_on && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {   /* captured: the look, and R / L */
++			if (rel_on && (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP)) {   /* captured: the look, and the buttons */
+ 				if (e.type == SDL_EVENT_MOUSE_MOTION && now_us() - rel_since_us < 60000) continue;
+ 				if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && gesture_wanted()) {   /* a swipe: see window_touch_gesture_hint */
+ 					gesture_drag = 1; touch_x = 960; touch_y = 544; touch_down = 1; hold_down(&hold_mouse[0]); gesture_t0 = now_us();
+@@ -1281,8 +1378,7 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 					look_dx_q8 += qx; look_dy_q8 += qy;
+ 				} else {
+ 					int dn = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+-					if (e.button.button == SDL_BUTTON_LEFT) { kbm_lmb = dn; if (dn) buttons |= RTRIG; else buttons &= ~RTRIG; }
+-					if (e.button.button == SDL_BUTTON_RIGHT) { kbm_rmb = dn; if (dn) buttons |= LTRIG; else buttons &= ~LTRIG; }
++					mouse_button(e.button.button, dn);
+ 				}
+ 				continue;
+ 			}
+@@ -1335,7 +1431,7 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 			if (want != rel_on && win) {
+ 				if (!SDL_SetWindowRelativeMouseMode(win, want) && want) fprintf(stderr, "mouse: capture refused: %s\n", SDL_GetError());
+ 				if (want) rel_since_us = now_us();   /* (the capture's first motion can carry the pointer's jump to the centre: dropped) */
+-				if (!want) { if (gesture_drag) { gesture_drag = 0; touch_down = 0; } if (twist_drag) { twist_drag = 0; twist_down = twist_pad; } if (kbm_lmb) buttons &= ~RTRIG; if (kbm_rmb) buttons &= ~LTRIG; kbm_lmb = kbm_rmb = 0; __atomic_store_n(&mouse_dx_q8, 0, __ATOMIC_RELAXED); __atomic_store_n(&mouse_dy_q8, 0, __ATOMIC_RELAXED); }
++				if (!want) { if (gesture_drag) { gesture_drag = 0; touch_down = 0; } if (twist_drag) { twist_drag = 0; twist_down = twist_pad; } mouse_release_all(); __atomic_store_n(&mouse_dx_q8, 0, __ATOMIC_RELAXED); __atomic_store_n(&mouse_dy_q8, 0, __ATOMIC_RELAXED); }
+ 				rel_on = want;
+ 			}
+ #ifdef _WIN32
+diff --git a/runtime/ui/overlay.cpp b/runtime/ui/overlay.cpp
+index 6de8fd9..1e59644 100644
 --- a/runtime/ui/overlay.cpp
 +++ b/runtime/ui/overlay.cpp
-@@ -196,7 +196,7 @@
+@@ -196,7 +196,7 @@ int overlay_wants_capture(void) { return g_want_capture.exchange(false); }
  extern "C" { int window_kb_count(void); const char *window_kb_label(int i); const char *window_kb_key_name(int i);
               void window_kb_bind(int i, SDL_Keycode k); void window_kb_reset(void); int window_kbm_active(void);
               int window_pad_count(void); int window_pad_input(int a); int window_pad_bind(int a, int input); void window_pad_reset(void);
@@ -162,7 +239,16 @@
  static const char *pad_input_label(int in);   /* (below, with pad_names) */
  /* the Controls page's name for a controller action: the keyboard table's own words, then the four a keyboard has no use for */
  static const char *pad_action_label(int a) {
-@@ -536,6 +536,9 @@
+@@ -496,7 +496,7 @@ static void page_controls(void) {
+ 			int v = 0; for (int i = 0; i < 3; i++) if (!strcmp(cur, ids[i])) v = i;
+ 			if (ui::segmented(names, 3, &v)) { settings_set_str("input_mode", ids[v]); settings_save(); }
+ 		}
+-		ui::row("Mouse look", "The mouse turns the camera and aims; left button R, right button L.");
++		ui::row("Mouse look", "The mouse turns the camera and aims.");
+ 		{ bool look = settings_int("mouse_look", 1) != 0; if (ui::toggle("ml", &look)) { settings_set_int("mouse_look", look ? 1 : 0); settings_save(); } }
+ 		ui::row("Mouse aim", "Direct: the game turns exactly as far as the mouse moves (games with direct aim; the others use Stick by themselves). Stick: the mouse moves the right stick. F8 switches.");
+ 		{ static const char *const names[2] = {"Direct##ma", "Stick##ma"}; int v = window_raw_look() ? 0 : 1; if (ui::segmented(names, 2, &v)) window_set_raw_look(v == 0); }
+@@ -536,6 +536,9 @@ static void page_controls(void) {
  	}
  	section_label("Buttons");
  	window_set_pad_labeller(pad_input_label);
@@ -172,7 +258,7 @@
  	if (g_prebind_end > 0 && --g_prebind_end == 0) g_prebind = -1;
  	if (ImGui::BeginTable("binds", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
  		ImGui::TableSetupColumn("Action"); ImGui::TableSetupColumn("Key"); ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
-@@ -571,6 +574,7 @@
+@@ -571,6 +574,7 @@ static void page_controls(void) {
  		{ bool own = window_binds_own() != 0; if (ui::toggle("bo", &own)) window_binds_set_own(own ? 1 : 0); }
  		ui::rows_end();
  	}

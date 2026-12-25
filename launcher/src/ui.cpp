@@ -110,7 +110,7 @@ bool g_confetti = false;    // install finished: burst on the next frame
 // facts for the info panel, read again after every job and settings change
 struct Info { std::string version, built, last_played, saves; } g_info;
 // build_installed and nativ_ready look at the disk: asked once a second, not every frame (#11); refresh_info() asks again
-struct Disk { bool installed = false, nativ = false, game = false; std::string missing; Uint64 next = 0; } g_disk;
+struct Disk { bool installed = false, outdated = false, nativ = false, game = false; std::string missing; Uint64 next = 0; } g_disk;
 std::string g_option_error;   // why the last change on the Controls page was not saved
 ImFont *g_font = nullptr, *g_font_bold = nullptr;
 
@@ -197,6 +197,8 @@ void refresh_info() {
 const Disk &disk() {
     if (SDL_GetTicks() >= g_disk.next) {
         g_disk.installed = g_project.build_installed(play_build());
+        if (g_task != Task::Build && !update::busy())   // both replace the files compared: reading them then can make them fail
+            g_disk.outdated = g_disk.installed && build_outdated(g_project.root, play_build());
         g_disk.nativ = g_project.nativ_ready(g_disk.missing);
         const bool game = engine_process_running("game_host.exe");
         if (game != g_disk.game) {
@@ -1085,6 +1087,44 @@ void game_options(const input::Device &sel) {
     ImGui::Separator();
 }
 
+// the keyboard page's mouse buttons: one choice each, as the game would use them (the preset until the player picks)
+void mouse_buttons() {
+    const input::Action *acts = input::actions(input::Kind::Keyboard);
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(0.91f, 0.69f, 0.23f, 1), "Mouse buttons");
+    ImGui::BeginDisabled(input::capturing());
+    if (ImGui::BeginTable("mouse", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
+        for (int b = 0; b < input::kMouseButtons; ++b) {
+            const std::string now = input::mouse_value(b);
+            const char *shown = "None";
+            for (int i = 0; i < input::kActions; ++i) if (now == acts[i].id) shown = acts[i].label;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(input::mouse_label(b));
+            ImGui::TableNextColumn();
+            ImGui::PushID(b);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::BeginCombo("##button", shown)) {
+                if (ImGui::Selectable("None", now == "none")) input::set_mouse(b, "none");
+                for (int i = 0; i < input::kActions; ++i)
+                    if (input::mouse_can(acts[i]) && ImGui::Selectable(acts[i].label, now == acts[i].id)) input::set_mouse(b, acts[i].id);
+                ImGui::EndCombo();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::EndDisabled();
+    ImGui::PushTextWrapPos(0);
+    const std::string look = input::option("mouse_look");
+    if (!look.empty() && SDL_atoi(look.c_str()) == 0)
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAmber), "Mouse look is off, so these buttons do nothing in the game.");
+    ImGui::TextDisabled("These work only while the game holds the mouse: Mouse look on, Alt not held.");
+    ImGui::TextDisabled("Whatever is chosen, even None, Alt + click still touches the screen (left) and the rear pad (right), and swipe or turn prompts still use the left button.");
+    ImGui::PopTextWrapPos();
+}
+
 // Controls: the profile list (keyboard, controllers by family, default) and the selected profile's actions. Clicking a row waits for the
 // next key or button; everything else (presets, conflicts, files) is input_profiles.cpp.
 void controls_panel() {
@@ -1171,6 +1211,7 @@ void controls_panel() {
     else if (keys) ImGui::TextDisabled("Click a row, then press the key. F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game's own menu and shortcuts.");
     else ImGui::TextDisabled("Click a row, then press the button. The sticks move and aim; L2 and R2 follow L and R.");
     ImGui::PopTextWrapPos();
+    if (keys) mouse_buttons();
     ImGui::BeginDisabled(input::capturing());
     if (ImGui::Button("Reset this profile")) { g_ask_reset = true; g_reset_id = sel.id; }
     ImGui::SameLine();
@@ -1246,7 +1287,7 @@ void info_panel() {
          (g_info.version.empty() ? "" : "  |  ChronoVan " + g_info.version));
     g_dl->AddLine(P(x + 18, y + 72), P(x + w - 18, y + 72), rgba(232, 176, 58, 90), S(1));
     float r = y + 86;
-    info_row(r, "Status", !disk().installed ? "Not built yet" : update::stale() ? "Rebuild needed" : "Ready to play");
+    info_row(r, "Status", !disk().installed ? "Not built yet" : disk().outdated ? "Rebuild needed" : "Ready to play");
     r += 26;
     info_row(r, "Build", play_build()); r += 26;
     info_row(r, "Built", g_info.built); r += 26;
@@ -1520,8 +1561,7 @@ bool app_init(SDL_Window *window, SDL_GPUDevice *gpu) {
     g_ask_running = running_build(g_lock);
     g_status = g_project.build_installed(play_build()) ? "Ready. Press Play." : "Pick your files, then Build.";
     update::init(g_project.root, g_settings, g_info.version, log_line);
-    if (update::stale() && g_project.build_installed(play_build()))
-        g_status = "The update changed the game's patches: press Rebuild first.";
+    if (disk().outdated) g_status = "The game's patches changed: press Rebuild first.";
     return true;
 }
 
@@ -1660,11 +1700,11 @@ void app_frame() {
     files_rows(busy);
     firmware_link(busy);
 
-    const bool stale = installed && update::stale();   // an update changed the patches: this build is the old one
+    const bool stale = installed && disk().outdated;   // the build was made from other patches than the ones here
     const bool play_on = installed && !busy && !stale;
     const bool play_pressed = control("play", 22, 356.4f, 26, 360, 477, 45, play_on);
     play_shine(play_on, play_on && ImGui::IsItemHovered());
-    if (stale && !busy && ImGui::IsItemHovered()) ImGui::SetTooltip("The update changed the game's patches: rebuild first");
+    if (stale && !busy && ImGui::IsItemHovered()) ImGui::SetTooltip("This build is older than the game's patches: press Rebuild");
     bool play_started = false;
     if (play_pressed) {   // the game reads the profiles from the folder named in its environment (docs/INPUT_MAP.md)
         input::set_game_env();
@@ -1703,7 +1743,8 @@ void app_frame() {
         caption = (g_stage_idx ? "Stage " + std::to_string(g_stage_idx) + " of 6: " + g_stage_now : std::string("Starting")) + " (" +
                   std::to_string((int)(g_progress * 100 + 0.5f)) + "%)";
     else if (g_progress >= 1.0f) caption = "Build finished (100%)";
-    if (!caption.empty()) text_centered(true, 17, 265, 487, kWhite, caption);
+    if (stale && !busy) text_centered(true, 17, 265, 487, kAmber, "The game's patches changed: press Rebuild to play");
+    else if (!caption.empty()) text_centered(true, 17, 265, 487, kWhite, caption);
     const bool updating = update::busy();
     const bool indeterminate = updating ? update::progress() < 0
                                         : g_task == Task::Setup || g_task == Task::Check || g_task == Task::Diag;
