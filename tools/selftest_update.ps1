@@ -105,6 +105,27 @@ try {
   $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', (New-Zip 'v1.1' $neither))
   Check 'patches\ and overrides\ unchanged: no rebuild mark' ($rc -eq 0 -and (Get-Text $i 'README.md') -eq 'two' -and -not (Test-Path -LiteralPath (Join-Path $i 'logs\build_stale')))
 
+  # rolling back to a version that keeps no copies of its build's inputs drops ours; to one that keeps them, not
+  $i = New-Install
+  $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)
+  Put $i 'out/T_x.inputs/patches/set.json' 'kept'
+  $rc = Invoke-Updater $i @('-Rollback')
+  Check 'rollback to a version without copies: copies removed' ($rc -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $i 'out\T_x.inputs')) -and (Test-Mine $i))
+  $i = New-Install
+  $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)
+  Put $i 'tools/build.ps1' '$kept = "$dest.inputs"'
+  Put $i 'out/T_x.inputs/patches/set.json' 'kept'
+  $rc = Invoke-Updater $i @('-Rollback')
+  Check 'rollback to a version with copies: copies kept' ($rc -eq 0 -and (Get-Text $i 'out/T_x.inputs/patches/set.json') -eq 'kept')
+  $i = New-Install
+  $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)
+  Put $i 'out/T_x.inputs/patches/set.json' 'kept'
+  $held = [IO.File]::Open((Join-Path $i 'out\T_x.inputs\patches\set.json'), 'Open', 'Read', 'Read')
+  try { $rc = Invoke-Updater $i @('-Rollback') } finally { $held.Dispose() }
+  Check 'copies held open: files restored, warned, no error' ($rc -eq 0 -and (Test-Untouched $i) -and (Get-Text $i 'logs/update.log') -match 'could not be cleared')
+  # the rollback knows a build.ps1 keeps copies by this text: renaming it there must fail here
+  Check 'build.ps1 still has the text the rollback looks for' ([bool](Select-String -LiteralPath (Join-Path (Split-Path -Parent $updater) 'build.ps1') -SimpleMatch '$dest.inputs' -Quiet))
+
   $i = New-Install
   $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)
   $mf = Join-Path $i 'logs\update_pending.json'

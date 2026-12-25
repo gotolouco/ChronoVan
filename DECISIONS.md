@@ -656,3 +656,10 @@ Finding: only the launcher's updater marked a build as old (`logs\build_stale`).
 Pick: `tools\build.ps1` keeps the files it built from (`patches\set.json`, the applied patches, `overrides\<title>\pack.toml`) in `out\<build>.inputs`. The launcher compares them with the files in the folder, ignoring line endings; a difference, a missing file or no copies shows the Rebuild notice and keeps Play off. The launcher no longer reads `logs\build_stale`; the updater still writes it for older launchers.
 Reason: a mark written by whoever changes the files misses every other way of changing them, and file times are reset by extraction and checkout. Comparing contents also clears the notice after a rollback to the patches the build was made from.
 Rollback: revert the commit; `out\<build>.inputs` can be deleted.
+
+## [2026-12-25 06:50] D83 - A rollback past the input copies deletes them
+
+Finding: v0.3.2's `build.ps1` keeps no copies (D82). After a rollback to it and a rebuild there, `out\<build>.inputs` still described the build made before, so a later launcher called the old build current.
+Pick: `update.ps1 -Rollback` deletes `out\*.inputs` when the restored `tools\build.ps1` does not write them (it looks for the text `$dest.inputs`; the updater selftest fails if `build.ps1` loses it). If they cannot be deleted, the rollback still succeeds and says so. The launcher also leaves the comparison alone while an update or a rollback is running, as it does during a build.
+Reason: the copies cannot be restored, since the older version never writes any. The cost is one rebuild that was not needed for someone who rolls back and updates again without rebuilding. Rolling back between two versions that write copies keeps them.
+Rollback: revert the commit.

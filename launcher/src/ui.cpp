@@ -197,7 +197,7 @@ void refresh_info() {
 const Disk &disk() {
     if (SDL_GetTicks() >= g_disk.next) {
         g_disk.installed = g_project.build_installed(play_build());
-        if (g_task != Task::Build)   // the build replaces out\\<build>.inputs: reading it then can make build.ps1 fail
+        if (g_task != Task::Build && !update::busy())   // both replace the files compared: reading them then can make them fail
             g_disk.outdated = g_disk.installed && build_outdated(g_project.root, play_build());
         g_disk.nativ = g_project.nativ_ready(g_disk.missing);
         const bool game = engine_process_running("game_host.exe");
