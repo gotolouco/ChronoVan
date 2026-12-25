@@ -32,8 +32,16 @@ constexpr int kActions = 16;
 const char *family_name(Family f);
 const Action *actions(Kind kind);          // kActions entries, in the file's order
 
-// the game's settings.ini and the shared one, read only, for "shoulder_buttons" (F10, "L and R buttons"). Call before init.
+// the game's settings.ini and the shared one, the files F10 writes. Call before init.
 void set_settings_files(const std::string &game, const std::string &shared);
+// F10's input options (input_mode, mouse_look, raw_look, mouse_sens, mouse_invert, shoulder_buttons), read from and written
+// to those files: the launcher keeps no copy of its own. option() is the value the game would use, "" when neither file
+// names it. set_option() changes that one value and nothing else, and refuses while the probe says the game is open. Before the
+// first change to a settings.ini it copies it to settings.ini.bak; backups() names the copies that exist.
+std::string option(const char *key);
+bool set_option(const char *key, const std::string &value, std::string &why);
+void set_game_probe(bool (*open)());
+const std::vector<std::string> &backups();
 void init(void (*log)(const std::string &line));
 void shutdown();                           // writes what is waiting, closes the pads
 bool event(const SDL_Event &e);            // every SDL event; true: used by a capture, do not pass it on

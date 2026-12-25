@@ -119,6 +119,10 @@ std::string g_prev_map, g_prev_cfg;
 // triggers being pulled (pad, axis): one pull is one press, however many axis events it sends
 std::set<std::pair<SDL_JoystickID, int>> g_pulled;
 std::string g_game_ini, g_shared_ini;
+const char *const kOptions[] = {"input_mode", "mouse_look", "raw_look", "mouse_sens", "mouse_invert", "shoulder_buttons"};
+std::map<std::string, std::string> g_options;   // what the two files said at the last read
+bool (*g_game_open)() = nullptr;
+std::vector<std::string> g_backups;
 int g_f10 = F10_UNSET;
 Uint64 g_f10_next = 0;
 bool g_prev_saved = false;
@@ -201,6 +205,81 @@ int read_f10() {
     read_text(g_game_ini, game);
     read_text(g_shared_ini, shared);
     return f10_of(game, shared);
+}
+
+// text with key set to value: only the value of the last line that names the key changes (the one the game reads); a key
+// that is not there is added at the end, with the file's own line ending
+std::string ini_set(const std::string &text, const char *key, const std::string &value) {
+    size_t at = std::string::npos, len = 0;
+    for (size_t pos = 0; pos < text.size();) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(pos, end - pos), bare = trim(line);
+        const size_t eq = line.find('=');
+        if (eq != std::string::npos && !bare.empty() && bare[0] != '#' && bare[0] != ';' && trim(line.substr(0, eq)) == key) {
+            size_t from = eq + 1, to = line.size();
+            while (from < to && (line[from] == ' ' || line[from] == '\t')) ++from;
+            while (to > from && (line[to - 1] == '\r' || line[to - 1] == ' ' || line[to - 1] == '\t')) --to;
+            at = pos + from;
+            len = to - from;
+        }
+        pos = end + 1;
+    }
+    if (at != std::string::npos) return std::string(text).replace(at, len, value);
+    const std::string eol = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+    std::string out = text;
+    if (!out.empty() && out.back() != '\n') out += eol;
+    return out + key + " = " + value + eol;
+}
+
+bool valid_option(const std::string &key, const std::string &v) {
+    if (key == "input_mode") return v == "auto" || v == "pad" || v == "kbm";
+    if (key == "mouse_look" || key == "raw_look" || key == "mouse_invert") return v == "0" || v == "1";
+    if (key == "shoulder_buttons") return v == "triggers" || v == "bumpers";
+    if (key != "mouse_sens" || v.empty()) return false;
+    char *end = nullptr;
+    const double d = std::strtod(v.c_str(), &end);
+    return !*end && d >= 0.1 && d <= 5.0;
+}
+
+// 1: read; 0: there is no such file; -1: it is there but cannot be read (writing over it would lose what is in it)
+int load_file(const std::string &path, std::string &out) {
+    out.clear();
+    size_t n = 0;
+    if (void *data = SDL_LoadFile(path.c_str(), &n)) {
+        out.assign(static_cast<const char *>(data), n);
+        SDL_free(data);
+        return 1;
+    }
+    return SDL_GetPathInfo(path.c_str(), nullptr) ? -1 : 0;
+}
+
+bool replace_file(const std::string &path, const std::string &text) {
+    const std::string tmp = path + ".launcher.tmp";
+    if (SDL_SaveFile(tmp.c_str(), text.data(), text.size()) && SDL_RenamePath(tmp.c_str(), path.c_str())) return true;
+    const std::string error = SDL_GetError();
+    SDL_RemovePath(tmp.c_str());
+    SDL_SetError("%s", error.c_str());
+    return false;
+}
+
+bool is_file(const std::string &path) {
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(path.c_str(), &info) && info.type == SDL_PATHTYPE_FILE;
+}
+
+void load_options() {
+    std::string game, shared;
+    read_text(g_game_ini, game);
+    read_text(g_shared_ini, shared);
+    g_options.clear();
+    for (const char *key : kOptions) {
+        std::string v;
+        if (ini_value(game, key, v) || ini_value(shared, key, v)) g_options[key] = v;
+    }
+    g_backups.clear();
+    for (const std::string &file : {g_shared_ini, g_game_ini})
+        if (is_file(file + ".bak")) g_backups.push_back(file + ".bak");
 }
 
 // a profile the player has not taken over shows what the game will use
@@ -508,6 +587,7 @@ std::string folder() { return g_dir; }
 void set_settings_files(const std::string &game, const std::string &shared) { g_game_ini = game; g_shared_ini = shared; }
 
 static void refresh_f10() {
+    load_options();
     const int now = read_f10();
     if (now == g_f10) return;
     g_f10 = now;
@@ -519,8 +599,61 @@ static void refresh_f10() {
     }
 }
 
+void set_game_probe(bool (*open)()) { g_game_open = open; }
+
+const std::vector<std::string> &backups() { return g_backups; }
+
+std::string option(const char *key) {
+    const auto it = g_options.find(key);
+    return it == g_options.end() ? std::string() : it->second;
+}
+
+bool set_option(const char *key, const std::string &value, std::string &why) {
+    why.clear();
+    if (!valid_option(key, value)) { why = std::string(key) + " = " + value + " is not one of the launcher's settings"; return false; }
+    if (g_game_open && g_game_open()) {
+        g_f10_next = 0;   // and show what the files hold now
+        why = "The game just started, so the value was not saved.";
+        return false;
+    }
+    if (g_shared_ini.empty()) { why = "No settings folder was found."; return false; }
+    std::string game, shared, old;
+    const int has_game = load_file(g_game_ini, game), has_shared = load_file(g_shared_ini, shared);
+    if (has_game < 0 || has_shared < 0) {
+        why = (has_game < 0 ? g_game_ini : g_shared_ini) + " cannot be read, so nothing was changed.";
+        return false;
+    }
+    const bool wide_game = game.find('\0') != std::string::npos;
+    if (wide_game || shared.find('\0') != std::string::npos) {   // the game cannot read it, and ASCII added to it would break it
+        why = (wide_game ? g_game_ini : g_shared_ini) + " is UTF-16: convert it to UTF-8 or ANSI. Nothing was changed.";
+        return false;
+    }
+    // A key is changed in every file that already names it (the game's own wins) and is never added to a second file; one that
+    // neither names goes to the shared file. Nothing is copied from one file to the other.
+    const bool in_game = ini_value(game, key, old), in_shared = ini_value(shared, key, old);
+    std::vector<std::pair<std::string, std::string>> writes;
+    if (!in_game || in_shared) writes.push_back({g_shared_ini, ini_set(shared, key, value)});
+    if (in_game) writes.push_back({g_game_ini, ini_set(game, key, value)});
+    if (!has_shared) SDL_CreateDirectory(g_shared_ini.substr(0, g_shared_ini.find_last_of("/\\")).c_str());
+    // before the first change to a file that was there, a copy of it: never written over, and without it no change
+    for (const auto &w : writes) {
+        const bool own = w.first == g_game_ini;
+        if (!(own ? has_game : has_shared) || is_file(w.first + ".bak")) continue;
+        if (!replace_file(w.first + ".bak", own ? game : shared)) {
+            why = "Could not back up " + w.first + " (" + SDL_GetError() + "), so nothing was changed.";
+            return false;
+        }
+    }
+    bool ok = true;
+    for (const auto &w : writes)
+        if (ok && !replace_file(w.first, w.second)) { why = "Could not write " + w.first + ": " + SDL_GetError(); ok = false; }
+    refresh_f10();
+    return ok;
+}
+
 void init(void (*log)(const std::string &line)) {
     g_log = log;
+    load_options();
     g_f10 = read_f10();
     g_dir = input_dir();
     if (g_dir.empty()) say("input: no user data folder: controller and keyboard settings cannot be saved");
@@ -568,6 +701,7 @@ void update() {
 }
 
 bool event(const SDL_Event &e) {
+    if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED) g_f10_next = 0;   // F10 may have changed the files meanwhile
     if (e.type == SDL_EVENT_GAMEPAD_ADDED) { pad_added(e.gdevice.which); return false; }
     if (e.type == SDL_EVENT_GAMEPAD_REMOVED) { pad_removed(e.gdevice.which); return false; }
     // followed even while nothing is being captured: a trigger already held when a capture starts does not count
@@ -987,6 +1121,92 @@ int selftest(std::string &report) {
         std::string why;
         check(parse("kbscan_cross = Left Alt\n", k, why) && why.empty() && k.v[4] == "Left Alt", "Alt already in a file is kept");
         g_profiles.erase("selftest");
+    }
+    {   // B: the F10 options, written to the files F10 writes, one value at a time
+        check(ini_set("# mouse_sens = 7\r\nmouse_sensitivity = 9\r\nmouse_sens = 1\r\nfov = 60\r\n", "mouse_sens", "2.50") ==
+              "# mouse_sens = 7\r\nmouse_sensitivity = 9\r\nmouse_sens = 2.50\r\nfov = 60\r\n", "only the value changes, byte for byte");
+        check(ini_set("mouse_look = 1\nmouse_look=1  \n", "mouse_look", "0") == "mouse_look = 1\nmouse_look=0  \n", "of two lines, the one the game reads");
+        check(ini_set("a = 1", "mouse_look", "0") == "a = 1\nmouse_look = 0\n", "added after a last line with no newline");
+        check(ini_set("a = 1\r\n", "mouse_look", "0") == "a = 1\r\nmouse_look = 0\r\n", "added with the file's line ending");
+
+        const std::string dir = "chronovan_selftest_ini/", game = dir + "game.ini", shared = dir + "new/settings.ini";
+        const std::string was_game = g_game_ini, was_shared = g_shared_ini;
+        bool (*const was_probe)() = g_game_open;
+        const int was_f10 = g_f10;
+        SDL_CreateDirectory(dir.c_str());
+        g_game_ini = game; g_shared_ini = shared; g_game_open = nullptr;
+        auto text = [](const std::string &path) { std::string t; load_file(path, t); return t; };
+        auto put = [](const std::string &path, const std::string &t) { SDL_SaveFile(path.c_str(), t.data(), t.size()); };
+        std::string why;
+        check(!set_option("fov", "1", why) && !set_option("mouse_sens", "9", why) && !set_option("input_mode", "x", why) &&
+              !SDL_GetPathInfo(shared.c_str(), nullptr), "other keys and bad values write nothing");
+        check(set_option("mouse_look", "0", why) && text(shared) == "mouse_look = 0\n" && !SDL_GetPathInfo(game.c_str(), nullptr),
+              "no file yet: the shared one is made");
+        const std::string own = "# game\r\nmenu_hint_shown = 1\r\n";
+        put(game, own);
+        check(set_option("mouse_invert", "1", why) && text(game) == own && text(shared) == "mouse_look = 0\nmouse_invert = 1\n",
+              "a game file without the key is left alone");
+        put(game, own + "raw_look = 1\r\n");
+        check(set_option("raw_look", "0", why) && text(game) == own + "raw_look = 0\r\n" && text(shared).find("raw_look") == std::string::npos,
+              "a key only the game file has is changed there");
+        put(shared, "raw_look = 1\n");
+        check(set_option("raw_look", "1", why) && text(game) == own + "raw_look = 1\r\n" && text(shared) == "raw_look = 1\n" &&
+              set_option("raw_look", "0", why) && text(game) == own + "raw_look = 0\r\n" && text(shared) == "raw_look = 0\n",
+              "a key both have is changed in both");
+        put(shared, "raw_look = 1\n");
+        check((load_options(), option("raw_look") == "0") && option("mouse_sens").empty(), "the game's own value is shown");
+        g_f10 = F10_UNSET;
+        check(set_option("shoulder_buttons", "triggers", why) && g_f10 == F10_TRIGGERS && option("shoulder_buttons") == "triggers",
+              "L and R follow at once");
+        const std::string before = text(shared), before_game = text(game);
+        g_game_open = [] { return true; };
+        check(!set_option("mouse_look", "1", why) && why.find("The game just started") == 0 && text(shared) == before && text(game) == before_game,
+              "nothing is written while the game is open");
+        g_game_open = nullptr;
+        SDL_RemovePath(game.c_str());
+        SDL_CreateDirectory(game.c_str());   // there, but not readable as a file
+        check(!set_option("mouse_look", "1", why) && why.find("cannot be read") != std::string::npos && text(shared) == before,
+              "an unreadable file is not written over, nor is the other one");
+        // what a write keeps, and the copy from before the first one
+        const std::string g2 = dir + "kept_game.ini", s2 = dir + "kept.ini";
+        g_game_ini = g2; g_shared_ini = s2;
+        // a BOM, CRLF, a comment, a blank line, a key the launcher does not know, a byte that is not ASCII, no final newline
+        const std::string odd = "\xEF\xBB\xBF# caf\xC3\xA9\r\n\r\nunknown_key = \xE9\r\n; note\r\nmouse_look = 1";
+        const std::string changed = odd.substr(0, odd.size() - 1) + "0";
+        put(s2, odd);
+        check(set_option("mouse_look", "0", why) && text(s2) == changed, "a write keeps every other byte");
+        check(text(s2 + ".bak") == odd && backups().size() == 1, "the file from before the first change is kept");
+        check(set_option("mouse_invert", "1", why) && text(s2 + ".bak") == odd && text(s2) == changed + "\r\nmouse_invert = 1\r\n",
+              "the copy is not written over");
+        SDL_RemovePath((s2 + ".bak").c_str());
+        const std::string one = "raw_look = 1\n", zero = "raw_look = 0\n";
+        put(g2, one); put(s2, one);
+        check(set_option("raw_look", "0", why) && text(g2 + ".bak") == one && text(s2 + ".bak") == one, "two files changed, two copies");
+        SDL_RemovePath((s2 + ".bak").c_str());
+        SDL_CreateDirectory((s2 + ".bak").c_str());   // the copy cannot be made
+        check(!set_option("raw_look", "1", why) && why.find("Could not back up") == 0 && text(s2) == zero && text(g2) == zero,
+              "no copy, no change in either file");
+        SDL_RemovePath((s2 + ".bak").c_str());
+        SDL_RemovePath(g2.c_str());
+        SDL_RemovePath((g2 + ".bak").c_str());
+        const std::string wide("\xFF\xFEm\0o\0", 6);
+        put(s2, wide);
+        check(!set_option("mouse_look", "1", why) && why.find("is UTF-16: convert it to UTF-8 or ANSI") != std::string::npos && text(s2) == wide && !is_file(s2 + ".bak"),
+              "a UTF-16 file is left alone");
+
+        Profile keys, pad;
+        keys.kind = Kind::Keyboard; to_preset(keys);
+        pad.kind = Kind::Pad; to_preset(pad);
+        std::string all = serialize(keys) + serialize(pad);
+        pad.custom = true;
+        all += serialize(pad);
+        bool none = true;
+        for (const char *key : kOptions) none = none && all.find(key) == std::string::npos;
+        check(none, "no profile file names an F10 option");
+
+        for (const std::string &p : {game, game + ".bak", shared, shared + ".bak", g2, s2, dir + "new", dir}) SDL_RemovePath(p.c_str());
+        g_game_ini = was_game; g_shared_ini = was_shared; g_game_open = was_probe; g_f10 = was_f10;
+        load_options();
     }
     check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
     report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";
