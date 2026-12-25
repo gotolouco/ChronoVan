@@ -86,3 +86,4 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D79 | 2026-12-24 | The launcher edits the F10 input options | active |
 | D80 | 2026-12-25 | The mouse buttons are set in keyboard.ini, button first | active |
 | D81 | 2026-12-25 | The launcher is decorated at Christmas | active |
+| D82 | 2026-12-25 | The launcher compares the build with its inputs | active |

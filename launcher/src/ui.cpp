@@ -110,7 +110,7 @@ bool g_confetti = false;    // install finished: burst on the next frame
 // facts for the info panel, read again after every job and settings change
 struct Info { std::string version, built, last_played, saves; } g_info;
 // build_installed and nativ_ready look at the disk: asked once a second, not every frame (#11); refresh_info() asks again
-struct Disk { bool installed = false, nativ = false, game = false; std::string missing; Uint64 next = 0; } g_disk;
+struct Disk { bool installed = false, outdated = false, nativ = false, game = false; std::string missing; Uint64 next = 0; } g_disk;
 std::string g_option_error;   // why the last change on the Controls page was not saved
 ImFont *g_font = nullptr, *g_font_bold = nullptr;
 
@@ -197,6 +197,8 @@ void refresh_info() {
 const Disk &disk() {
     if (SDL_GetTicks() >= g_disk.next) {
         g_disk.installed = g_project.build_installed(play_build());
+        if (g_task != Task::Build)   // the build replaces out\\<build>.inputs: reading it then can make build.ps1 fail
+            g_disk.outdated = g_disk.installed && build_outdated(g_project.root, play_build());
         g_disk.nativ = g_project.nativ_ready(g_disk.missing);
         const bool game = engine_process_running("game_host.exe");
         if (game != g_disk.game) {
@@ -1285,7 +1287,7 @@ void info_panel() {
          (g_info.version.empty() ? "" : "  |  ChronoVan " + g_info.version));
     g_dl->AddLine(P(x + 18, y + 72), P(x + w - 18, y + 72), rgba(232, 176, 58, 90), S(1));
     float r = y + 86;
-    info_row(r, "Status", !disk().installed ? "Not built yet" : update::stale() ? "Rebuild needed" : "Ready to play");
+    info_row(r, "Status", !disk().installed ? "Not built yet" : disk().outdated ? "Rebuild needed" : "Ready to play");
     r += 26;
     info_row(r, "Build", play_build()); r += 26;
     info_row(r, "Built", g_info.built); r += 26;
@@ -1559,8 +1561,7 @@ bool app_init(SDL_Window *window, SDL_GPUDevice *gpu) {
     g_ask_running = running_build(g_lock);
     g_status = g_project.build_installed(play_build()) ? "Ready. Press Play." : "Pick your files, then Build.";
     update::init(g_project.root, g_settings, g_info.version, log_line);
-    if (update::stale() && g_project.build_installed(play_build()))
-        g_status = "The update changed the game's patches: press Rebuild first.";
+    if (disk().outdated) g_status = "The game's patches changed: press Rebuild first.";
     return true;
 }
 
@@ -1699,11 +1700,11 @@ void app_frame() {
     files_rows(busy);
     firmware_link(busy);
 
-    const bool stale = installed && update::stale();   // an update changed the patches: this build is the old one
+    const bool stale = installed && disk().outdated;   // the build was made from other patches than the ones here
     const bool play_on = installed && !busy && !stale;
     const bool play_pressed = control("play", 22, 356.4f, 26, 360, 477, 45, play_on);
     play_shine(play_on, play_on && ImGui::IsItemHovered());
-    if (stale && !busy && ImGui::IsItemHovered()) ImGui::SetTooltip("The update changed the game's patches: rebuild first");
+    if (stale && !busy && ImGui::IsItemHovered()) ImGui::SetTooltip("This build is older than the game's patches: press Rebuild");
     bool play_started = false;
     if (play_pressed) {   // the game reads the profiles from the folder named in its environment (docs/INPUT_MAP.md)
         input::set_game_env();
@@ -1742,7 +1743,8 @@ void app_frame() {
         caption = (g_stage_idx ? "Stage " + std::to_string(g_stage_idx) + " of 6: " + g_stage_now : std::string("Starting")) + " (" +
                   std::to_string((int)(g_progress * 100 + 0.5f)) + "%)";
     else if (g_progress >= 1.0f) caption = "Build finished (100%)";
-    if (!caption.empty()) text_centered(true, 17, 265, 487, kWhite, caption);
+    if (stale && !busy) text_centered(true, 17, 265, 487, kAmber, "The game's patches changed: press Rebuild to play");
+    else if (!caption.empty()) text_centered(true, 17, 265, 487, kWhite, caption);
     const bool updating = update::busy();
     const bool indeterminate = updating ? update::progress() < 0
                                         : g_task == Task::Setup || g_task == Task::Check || g_task == Task::Diag;

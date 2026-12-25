@@ -649,3 +649,10 @@ Finding: the maintainer asked for a Christmas look in the launcher, active only 
 Pick: from 20 December to 6 January, by the PC's local clock, the launcher draws falling snow and a string of lights in place of the drifting dust. It is draw-list code in `launcher/src/ui.cpp`: no assets and nothing clickable, behind the controls. Settings > Animations off removes it. The season's bounds are checked at compile time.
 Reason: a 24-25 December window would reach almost nobody who updates on release day; 6 January is when decorations come down. A switch of its own was rejected: Animations already covers it.
 Rollback: revert the commit; nothing is stored on disk.
+
+## [2026-12-25 06:15] D82 - The launcher compares the build with its inputs
+
+Finding: only the launcher's updater marked a build as old (`logs\build_stale`). After a zip extracted by hand or a `git pull`, Play started a build made from other patches.
+Pick: `tools\build.ps1` keeps the files it built from (`patches\set.json`, the applied patches, `overrides\<title>\pack.toml`) in `out\<build>.inputs`. The launcher compares them with the files in the folder, ignoring line endings; a difference, a missing file or no copies shows the Rebuild notice and keeps Play off. The launcher no longer reads `logs\build_stale`; the updater still writes it for older launchers.
+Reason: a mark written by whoever changes the files misses every other way of changing them, and file times are reset by extraction and checkout. Comparing contents also clears the notice after a rollback to the patches the build was made from.
+Rollback: revert the commit; `out\<build>.inputs` can be deleted.

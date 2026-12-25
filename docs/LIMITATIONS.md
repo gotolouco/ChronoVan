@@ -22,6 +22,9 @@ decision log ([DECISIONS.md](../DECISIONS.md), index in [decisions/INDEX.md](dec
 ## The updater (beta)
 
 - It updates only releases that carry a `manifest.json` (v0.3.1 and later), so v0.3 and older are updated by hand.
+- The launcher knows a build is old from the copies `tools\build.ps1` keeps in `out\<build>.inputs`. A build made another
+  way (the `phase2_` scripts, or by hand) writes none: the launcher goes by the copies an earlier build left and, with none,
+  asks for a **Rebuild**. `jogar.bat` still runs it.
 - A release that needs another Project Nativ (`Commit` or `NativRelease` in `tools\nativ.lock` changed) is refused:
   download it and extract it into a new folder.
 - A folder you cannot write to (Program Files, a read-only drive) is refused. So is a Git checkout: use `git`.

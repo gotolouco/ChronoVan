@@ -149,6 +149,12 @@ $patches = foreach ($x in $want) {
   if (-not (Test-Path -LiteralPath $f)) { throw "patch file missing: $f" }
   $f
 }
+# what this build is made from, read now (a build takes long and the files may change meanwhile): step 4 keeps a copy
+$madeFrom = [ordered]@{}
+foreach ($rel in @('patches\set.json') + @($want | ForEach-Object { Join-Path 'patches' $man.files.$_ }) + @("overrides\$title\pack.toml")) {
+  $f = Join-Path $root $rel
+  if (Test-Path -LiteralPath $f) { $madeFrom[$rel] = [IO.File]::ReadAllBytes($f) }
+}
 $files = @($patches | ForEach-Object { Get-Content -LiteralPath $_ | Where-Object { $_ -match '^\+\+\+ b/(\S+)' } | ForEach-Object { $Matches[1] } } | Sort-Object -Unique)
 Write-Host "set '$Set': $($want -join ' -> ') ($($files.Count) files)"
 
@@ -242,6 +248,15 @@ if (Test-Path -LiteralPath $dest) {
 }
 New-Item -ItemType Directory -Force $dest | Out-Null
 $built | ForEach-Object { Copy-Item -LiteralPath $_.FullName $dest -Force }
+# the launcher asks for a rebuild when these copies differ from the files in the folder (out\<build>.inputs: beside the
+# build, not in it, because everything in the build folder is copied into the game library)
+$kept = "$dest.inputs"
+if (Test-Path -LiteralPath $kept) { Remove-Item -LiteralPath $kept -Recurse -Force }
+foreach ($rel in $madeFrom.Keys) {
+  $to = Join-Path $kept $rel
+  New-Item -ItemType Directory -Force (Split-Path -Parent $to) | Out-Null
+  [IO.File]::WriteAllBytes($to, $madeFrom[$rel])
+}
 $hash = (Get-FileHash (Join-Path $dest 'game_host.exe') -Algorithm SHA256).Hash
 Write-Host "build in $dest ($($built.Count) files)"
 Write-Host "SHA-256 $hash"

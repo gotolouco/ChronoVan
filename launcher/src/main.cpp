@@ -2,6 +2,7 @@
 // Same stack as Project Nativ's runtime overlay, so it can follow the runtime to Linux, the Steam Deck and macOS.
 #include "engine.h"
 #include "input_profiles.h"
+#include "project.h"
 #include "ui.h"
 #include "update.h"
 
@@ -19,7 +20,8 @@ int main(int argc, char **argv) {
     // the profile checks of input_profiles.cpp, run by hand or by tools: no window, no SDL_Init
     if (argc == 3 && SDL_strcmp(argv[1], "--input-selftest") == 0) {
         std::string report;
-        const int bad = input::selftest(report);
+        int bad = input::selftest(report);
+        bad += build_outdated_selftest(report);
         SDL_SaveFile(argv[2], report.data(), report.size());
         return bad;
     }
