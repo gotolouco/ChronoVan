@@ -82,4 +82,5 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D75 | 2026-12-21 | A moved ChronoVan folder repairs its Python environment by itself | active |
 | D76 | 2026-12-21 | The launcher updates itself, with a rollback | active |
 | D77 | 2026-12-22 | The launcher caps its frame rate (#11) | active |
-| D78 | 2026-12-23 | L and R: the F10 choice holds until the launcher binds them | active |
+| D78 | 2026-12-23 | L and R: the F10 choice holds until the launcher binds them | active; two sentences corrected by D79 |
+| D79 | 2026-12-24 | The launcher edits the F10 input options | active |

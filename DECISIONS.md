@@ -622,7 +622,16 @@ Rollback: put VSYNC back, and remove the delay at the top of the loop in `main.c
 
 ## [2026-12-23 23:00] D78 - L and R: the F10 choice holds until the launcher binds them
 
+Superseded-by: D79, only for "never writes it" and the rejected second toggle. The precedence rule holds.
+
 Finding: the launcher wrote `padbind_l`, `padbind_r`, `padbind_l2` and `padbind_r2` in every controller profile, and those win over `shoulder_buttons`, so the F10 menu's "L and R buttons" did nothing.
 Pick: the four lines are left out of a controller profile while `shoulder_buttons` is in the game's or the shared `settings.ini` and the player has not bound one of the four in the launcher. The first such binding marks the profile (`shoulders = custom`) and the launcher writes all four. With no `shoulder_buttons` line, the launcher writes its preset (bumpers) as before. The launcher reads `settings.ini` and never writes it. The game writes `shoulder_buttons` only when the player uses that row (`overlay.cpp`), so its presence means a choice.
 Reason: one choice has one owner at a time. Leaving the lines out whenever the player had not rebound them was rejected: the runtime's own default is the triggers, so L and R would have moved for every player who never opened that F10 row. A second toggle in the launcher was rejected: two places to set the same thing.
 Rollback: write the four lines always (remove the skip in `serialize`, `launcher/src/input_profiles.cpp`); the F10 row then has no effect again.
+
+## [2026-12-24 00:35] D79 - The launcher edits the F10 input options
+
+Finding: the mouse options could only be set from inside the game, and the launcher's Controls page is where players look for them.
+Pick: the Controls page edits `input_mode`, `mouse_look`, `raw_look`, `mouse_sens`, `mouse_invert` and `shoulder_buttons` in the `settings.ini` files the game reads, one key at a time, leaving every other byte as it was. A key named by the game's own file is written there (and in the shared one if that names it too); any other goes to the shared file. The rows are disabled, and a write is refused, while the launcher runs the game or any `game_host.exe` is running. Matching any `game_host.exe` is on purpose: the shared file belongs to Nativ, not to this title, so another Nativ game is also a reason to lock. When a game starts with the page open, the files are read again and the rows lock; a change made before they lock is refused with a message. The six keys are Nativ's shared ones, so a change reaches every Nativ game. Before the first change to a `settings.ini` that exists, it is copied to `settings.ini.bak`; the copy is never written over, and without it nothing is changed. A file holding NUL bytes (UTF-16) is refused. This corrects two sentences of D78: the launcher now writes `settings.ini`, and the L and R row is not a second toggle, because it edits the same key and stores no value of its own.
+Reason: one value, stored in one place, editable from both. A table of mouse settings owned by the launcher was rejected: two stores would disagree. Writing with the game open was rejected: the game saves the same files. Writing the values again when the game closes was rejected: it could undo a change made in F10.
+Rollback: remove the `game_options()` call in `launcher/src/ui.cpp`. The files stay valid for F10.

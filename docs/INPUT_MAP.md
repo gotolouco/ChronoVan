@@ -63,7 +63,28 @@ The F10 menu's *L and R buttons* (`shoulder_buttons`) and the launcher share one
 - F10 set (in the game's own `settings.ini`, else the shared one) and none of the four bound in the launcher: the profile leaves the four lines out, so the F10 setting decides. The launcher shows *from the F10 setting*.
 - Any of the four bound in the launcher (or a generic controller set up): all four are written, with `shoulders = custom` (a line the game ignores). The launcher shows *overriding the F10 setting*. **Reset this profile** gives them back to F10.
 
-The launcher only reads `settings.ini`. A change made in F10 reaches a profile that still names the four lines at the next Play.
+A change made in F10 reaches a profile that still names the four lines at the next Play.
+
+### F10's input options in the launcher
+
+The launcher's Controls page edits the same `settings.ini` lines as F10. It stores no copy of its own.
+
+| Page | Row | Key | Values |
+|---|---|---|---|
+| Keyboard | Play with | `input_mode` | `auto`, `pad`, `kbm` |
+| Keyboard | Mouse look | `mouse_look` | `1`, `0` |
+| Keyboard | Mouse aim | `raw_look` | `1` direct, `0` stick |
+| Keyboard | Mouse sensitivity | `mouse_sens` | `0.1` to `5.0` |
+| Keyboard | Invert vertical look | `mouse_invert` | `1`, `0` |
+| Controller | L and R buttons | `shoulder_buttons` | `triggers`, `bumpers` |
+
+- The game's own `settings.ini` wins over the shared one, so a key it names is written there, and in the shared file too if that one names it. Any other key goes to the shared file.
+- Only the value of the line that counts is changed, or one line is added. The rest of the file is left as it is.
+- Nothing is written while a `game_host.exe` is running: the game saves the same files. When one starts with the page open, the rows are read again and lock.
+- Before the first change to a `settings.ini` that exists, the launcher copies it to `settings.ini.bak` beside it, and never writes over that copy. To go back, close the game and copy it over `settings.ini`.
+- Line endings, a BOM and bytes that are not ASCII stay as they were. A file saved as UTF-16 is refused, and the page says so.
+- The six keys are shared by every Project Nativ game, unless a game's own file names one.
+- The game's own save rewrites the whole file, so comments and blank lines do not survive a change made in F10.
 
 L and R are the bumpers, as the game's own tables have them (L1, R1 on the PS3; L, R on the Vita). The triggers are the touch cursor's pair (`l2`, `r2`). The launcher writes these defaults into every profile it creates. Without any file the game uses its own default, which puts L and R on the triggers instead (`runtime/ui/padbind.h`).
 

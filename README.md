@@ -104,7 +104,7 @@ Controllers work out of the box (PlayStation 4/5, PlayStation 3, Xbox, Switch Pr
 in the launcher). Change keys and buttons in the launcher, under **Settings > Keyboard and controllers**; Start and
 Select are fixed, and so are a controller's sticks and stick clicks. When the game is started from the launcher, the game's **F10** menu, *Controls* page,
 shows the bindings but does not change them, except **L and R buttons** (until you bind L, R, L2 or R2 in the launcher).
-The mouse options are still set on that page.
+The mouse options and **L and R buttons** can also be changed on the launcher's page, with the game closed.
 Every pad has the same layout: the bottom face button jumps (A on Xbox, B on a Switch Pro). The full table, with the
 Vita and PS3 originals, is in [docs/player-guide.md](docs/player-guide.md).
 

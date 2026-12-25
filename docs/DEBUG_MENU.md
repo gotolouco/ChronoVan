@@ -8,7 +8,7 @@ pauses while it is open. Pages used during this port:
 | Page | Use |
 |---|---|
 | Display | Window mode, render scale, frame-rate cap |
-| Controls | Keyboard and controller bindings; mouse look, mouse aim, mouse sensitivity and invert vertical look; touch cursor speed and stick deadzone; the host shortcuts, including the F3 / L3 row added by `patches/touch_hotkey`. Started from the launcher, bindings are changed in the launcher, and the only one that can be changed here is **L and R buttons** ([INPUT_MAP.md](INPUT_MAP.md)) |
+| Controls | Keyboard and controller bindings; mouse look, mouse aim, mouse sensitivity and invert vertical look; touch cursor speed and stick deadzone; the host shortcuts, including the F3 / L3 row added by `patches/touch_hotkey`. Started from the launcher, bindings are changed in the launcher, and the only one that can be changed here is **L and R buttons**. That choice and the mouse options are also on the launcher's Controls page ([INPUT_MAP.md](INPUT_MAP.md)) |
 | Game | Per-title options (controller layout, field of view where supported) |
 
 F10 and Guide cannot be rebound.

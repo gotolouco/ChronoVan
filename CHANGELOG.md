@@ -4,6 +4,9 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 
 ## [Unreleased]
 
+### Added
+- The launcher's Controls page sets the F10 input options: play with, mouse look, mouse aim, mouse sensitivity and invert vertical look on the keyboard's page, **L and R buttons** on a controller's page. They are the same settings as F10's, and can be changed only with the game closed. Before its first change to a `settings.ini`, the launcher keeps a copy of it as `settings.ini.bak` (D79).
+
 ### Changed
 - **L and R may move.** If you picked Triggers or Bumpers under **F10 > Controls > L and R buttons** and nothing changed, that choice takes effect the next time you press Play. It does not if you bound L, R, L2 or R2 in the launcher. If you never used that row, nothing changes.
 
