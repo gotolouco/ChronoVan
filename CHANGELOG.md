@@ -2,13 +2,13 @@
 
 All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build hashes are printed by `tools\build.ps1`.
 
-## [Unreleased]
+## [v0.3.3] - 26/12/25
 
-**The game must be built again after this update:** `patches/` changed. The launcher says so and keeps Play off until you press **Rebuild**, however you updated.
+**From v0.3.2, the game must be built again:** the mouse buttons changed `patches/input_map`. The launcher says so and keeps Play off until you press **Rebuild** (about 7 minutes on a desktop PC), however you updated.
 
 ### Added
-- The launcher asks for a **Rebuild** when your build was made from other files in `patches/` or `overrides/` than the ones in the folder, also after an update by hand or with `git pull`. A build made before this version counts as old (D82).
-- Mouse buttons can be set in the launcher: left, right, middle and the two side buttons, one action each, on the keyboard's page. Left R and right L stay the defaults. This changed `patches/input_map` (D80).
+- Mouse buttons can be set in the launcher: left, right, middle and the two side buttons, one action each, on the keyboard's page. Left R and right L stay the defaults (D80). Rolling back to v0.3.2 loses your choices (#20).
+- The launcher asks for a **Rebuild** when your build was made from other files in `patches/` or `overrides/` than the ones in the folder, also after an update by hand. A build made before this version counts as old (D82).
 
 ### Changed
 - The F10 menu no longer says which mouse button L and R are on: they can be changed now. The player guide has it.

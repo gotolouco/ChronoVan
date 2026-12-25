@@ -24,7 +24,9 @@ decision log ([DECISIONS.md](../DECISIONS.md), index in [decisions/INDEX.md](dec
 - It updates only releases that carry a `manifest.json` (v0.3.1 and later), so v0.3 and older are updated by hand.
 - The launcher knows a build is old from the copies `tools\build.ps1` keeps in `out\<build>.inputs`. A build made another
   way (the `phase2_` scripts, or by hand) writes none: the launcher goes by the copies an earlier build left and, with none,
-  asks for a **Rebuild**. `jogar.bat` still runs it.
+  asks for a **Rebuild**. `tools\phase2_play_manual.ps1` still runs it.
+- If you go back to v0.3.2 **by hand** (its zip extracted over the folder) and rebuild there, press **Rebuild** again once
+  you update: v0.3.2 does not refresh those copies, so the launcher can take the old build for a current one (D83).
 - A release that needs another Project Nativ (`Commit` or `NativRelease` in `tools\nativ.lock` changed) is refused:
   download it and extract it into a new folder.
 - A folder you cannot write to (Program Files, a read-only drive) is refused. So is a Git checkout: use `git`.
