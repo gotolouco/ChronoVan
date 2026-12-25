@@ -1035,6 +1035,44 @@ void game_options(const input::Device &sel) {
     ImGui::Separator();
 }
 
+// the keyboard page's mouse buttons: one choice each, as the game would use them (the preset until the player picks)
+void mouse_buttons() {
+    const input::Action *acts = input::actions(input::Kind::Keyboard);
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(0.91f, 0.69f, 0.23f, 1), "Mouse buttons");
+    ImGui::BeginDisabled(input::capturing());
+    if (ImGui::BeginTable("mouse", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
+        for (int b = 0; b < input::kMouseButtons; ++b) {
+            const std::string now = input::mouse_value(b);
+            const char *shown = "None";
+            for (int i = 0; i < input::kActions; ++i) if (now == acts[i].id) shown = acts[i].label;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(input::mouse_label(b));
+            ImGui::TableNextColumn();
+            ImGui::PushID(b);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::BeginCombo("##button", shown)) {
+                if (ImGui::Selectable("None", now == "none")) input::set_mouse(b, "none");
+                for (int i = 0; i < input::kActions; ++i)
+                    if (input::mouse_can(acts[i]) && ImGui::Selectable(acts[i].label, now == acts[i].id)) input::set_mouse(b, acts[i].id);
+                ImGui::EndCombo();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::EndDisabled();
+    ImGui::PushTextWrapPos(0);
+    const std::string look = input::option("mouse_look");
+    if (!look.empty() && SDL_atoi(look.c_str()) == 0)
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAmber), "Mouse look is off, so these buttons do nothing in the game.");
+    ImGui::TextDisabled("These work only while the game holds the mouse: Mouse look on, Alt not held.");
+    ImGui::TextDisabled("Whatever is chosen, even None, Alt + click still touches the screen (left) and the rear pad (right), and swipe or turn prompts still use the left button.");
+    ImGui::PopTextWrapPos();
+}
+
 // Controls: the profile list (keyboard, controllers by family, default) and the selected profile's actions. Clicking a row waits for the
 // next key or button; everything else (presets, conflicts, files) is input_profiles.cpp.
 void controls_panel() {
@@ -1121,6 +1159,7 @@ void controls_panel() {
     else if (keys) ImGui::TextDisabled("Click a row, then press the key. F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game's own menu and shortcuts.");
     else ImGui::TextDisabled("Click a row, then press the button. The sticks move and aim; L2 and R2 follow L and R.");
     ImGui::PopTextWrapPos();
+    if (keys) mouse_buttons();
     ImGui::BeginDisabled(input::capturing());
     if (ImGui::Button("Reset this profile")) { g_ask_reset = true; g_reset_id = sel.id; }
     ImGui::SameLine();

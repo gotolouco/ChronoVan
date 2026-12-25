@@ -58,6 +58,14 @@ std::string label(const std::string &id, int action);   // as read: "B (bottom)"
 const char *shoulder_note(const std::string &id, int action);
 bool own_shoulders(const std::string &id);                // the profile has its own L and R: F10's choice does not reach it
 
+// the keyboard profile's mouse buttons (left, right, middle, side 1, side 2), the game's while it holds the mouse. The other way
+// round from the keys: a button has one action, or "none"; two buttons may share one.
+constexpr int kMouseButtons = 5;
+const char *mouse_label(int button);
+std::string mouse_value(int button);                     // an action's id (actions(Kind::Keyboard)), or "none"
+bool mouse_can(const Action &a);                         // a button may give it: not the stick, not Start or Select
+void set_mouse(int button, const std::string &value);    // ignored unless it is "none" or an id mouse_can allows
+
 bool begin_capture(const std::string &id, int action);  // false: not a Guest action, or no such device
 void cancel();                                           // ends a capture, a conflict prompt or the wizard
 bool capturing();                                        // the UI must not take keys or pad input meanwhile
