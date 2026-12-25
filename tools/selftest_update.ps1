@@ -28,9 +28,9 @@ function Write-Manifest([string]$Dir, [string]$Version, [hashtable]$Files) {
 }
 
 $v1 = @{ 'ChronoVan.exe' = 'exe1'; 'SDL3.dll' = 'dll'; 'tools/update.ps1' = 'u1'; 'tools/nativ.lock' = "Commit=aaa`nNativRelease=r1`n"
-         'overrides/T/pack.toml' = 'pack1'; 'docs/gone.md' = 'gone'; 'README.md' = 'one'; '.chronovan' = '' }
+         'overrides/T/pack.toml' = 'pack1'; 'patches/p/p.patch' = 'patch1'; 'docs/gone.md' = 'gone'; 'README.md' = 'one'; '.chronovan' = '' }
 $v2 = @{ 'ChronoVan.exe' = 'exe2'; 'SDL3.dll' = 'dll'; 'tools/update.ps1' = 'u2'; 'tools/nativ.lock' = "Commit=aaa`nNativRelease=r1`n"
-         'overrides/T/pack.toml' = 'pack2'; 'docs/new.md' = 'new'; 'README.md' = 'two'; '.chronovan' = '' }
+         'overrides/T/pack.toml' = 'pack2'; 'patches/p/p.patch' = 'patch1'; 'docs/new.md' = 'new'; 'README.md' = 'two'; '.chronovan' = '' }
 $mine = @('tools/nativ/x', 'tools/git/x', 'out/saves/x', 'logs/x', 'pkg/x', 'firmware/x', 'my notes.txt')
 
 function New-Install([string]$Binary = '') {
@@ -94,6 +94,16 @@ try {
   Check 'apply: staging removed' (-not (Test-Path -LiteralPath "$i.data\update\local"))
   $rc = Invoke-Updater $i @('-Rollback')
   Check 'rollback: previous files back' ($rc -eq 0 -and (Test-Untouched $i) -and (Test-Mine $i))
+
+  # a release that changes only patches\ asks for a rebuild too; one that changes neither patches\ nor overrides\ does not
+  $only = $v1.Clone(); $only['patches/p/p.patch'] = 'patch2'
+  $i = New-Install
+  $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', (New-Zip 'v1.1' $only))
+  Check 'only patches\ changed: rebuild marked' ($rc -eq 0 -and (Get-Text $i 'overrides/T/pack.toml') -eq 'pack1' -and (Test-Path -LiteralPath (Join-Path $i 'logs\build_stale')))
+  $neither = $v1.Clone(); $neither['README.md'] = 'two'
+  $i = New-Install
+  $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', (New-Zip 'v1.1' $neither))
+  Check 'patches\ and overrides\ unchanged: no rebuild mark' ($rc -eq 0 -and (Get-Text $i 'README.md') -eq 'two' -and -not (Test-Path -LiteralPath (Join-Path $i 'logs\build_stale')))
 
   $i = New-Install
   $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)
