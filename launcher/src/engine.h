@@ -71,6 +71,9 @@ int engine_send_ctrl_c(const char *pid_text);
 // logs\build_running, not another process that got its id.
 bool engine_build_alive(unsigned long pid, long long started);
 
+// True when any process named exe is running: a game may have been started by jogar.bat, or by a launcher that was closed since.
+bool engine_process_running(const char *exe);
+
 // Starts a program that lives on by itself: no console, no handles of this process. False: not started.
 bool engine_start(const std::string &exe, const std::string &cwd);
 

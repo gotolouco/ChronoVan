@@ -42,6 +42,7 @@ std::string option(const char *key);
 bool set_option(const char *key, const std::string &value, std::string &why);
 void set_game_probe(bool (*open)());
 const std::vector<std::string> &backups();
+void reload_settings();                     // reads the two files again at the next update
 void init(void (*log)(const std::string &line));
 void shutdown();                           // writes what is waiting, closes the pads
 bool event(const SDL_Event &e);            // every SDL event; true: used by a capture, do not pass it on
@@ -55,6 +56,7 @@ std::string value(const std::string &id, int action);   // as stored: "south", "
 std::string label(const std::string &id, int action);   // as read: "B (bottom)" on a Switch Pro, "Space"
 // L, R, L2 and R2 of a pad profile: "from the F10 setting", "overriding the F10 setting", or "" (nothing to say)
 const char *shoulder_note(const std::string &id, int action);
+bool own_shoulders(const std::string &id);                // the profile has its own L and R: F10's choice does not reach it
 
 bool begin_capture(const std::string &id, int action);  // false: not a Guest action, or no such device
 void cancel();                                           // ends a capture, a conflict prompt or the wizard

@@ -4,6 +4,7 @@
 // <file>.bad, the preset takes its place and one line says so in the log.
 #include "input_profiles.h"
 
+#include "engine.h"
 #include "project.h"
 
 #include <algorithm>
@@ -602,6 +603,7 @@ static void refresh_f10() {
 void set_game_probe(bool (*open)()) { g_game_open = open; }
 
 const std::vector<std::string> &backups() { return g_backups; }
+void reload_settings() { g_f10_next = 0; }
 
 std::string option(const char *key) {
     const auto it = g_options.find(key);
@@ -833,6 +835,8 @@ const char *shoulder_note(const std::string &id, int action) {
     if (!p || p->kind == Kind::Keyboard || shoulder_slot(action) < 0) return "";
     return p->custom ? "overriding the F10 setting" : g_f10 != F10_UNSET ? "from the F10 setting" : "";
 }
+
+bool own_shoulders(const std::string &id) { const Profile *p = by_id(id); return p && p->custom; }
 
 void cancel() {
     if (g_wiz.active) {
@@ -1208,6 +1212,9 @@ int selftest(std::string &report) {
         g_game_ini = was_game; g_shared_ini = was_shared; g_game_open = was_probe; g_f10 = was_f10;
         load_options();
     }
+#ifdef _WIN32
+    check(engine_process_running("chronovan.EXE") && !engine_process_running("no_such_game.exe"), "a running process is found by name");
+#endif
     check(reserved_key(SDL_SCANCODE_F12) != nullptr && reserved_key(SDL_SCANCODE_W) == nullptr, "the host key list");
     report += std::to_string(n) + " checks, " + std::to_string(bad) + " failed\n";
     return bad;
