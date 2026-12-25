@@ -45,6 +45,11 @@ const char *const kPadPreset[kActions] = {"south", "east", "west", "north", "lef
                                           "dpup", "dpdown", "dpleft", "dpright", "lefttrigger", "righttrigger", "leftstick", "rightstick"};
 const char *const kKeyPreset[kActions] = {"W", "S", "A", "D", "Space", "C", "F", "E", "Q", "R", "Return", "Tab", "Up", "Down", "Left", "Right"};
 
+// mousebind_<button> = <action id> (window.c mouse_button). The preset is what the game does without the lines: left R, right L.
+const char *const kMouseKey[kMouseButtons] = {"mousebind_left", "mousebind_right", "mousebind_middle", "mousebind_x1", "mousebind_x2"};
+const char *const kMouseLabel[kMouseButtons] = {"Left button", "Right button", "Middle button", "Side button 1", "Side button 2"};
+const char *const kMousePreset[kMouseButtons] = {"r", "l", "none", "none", "none"};
+
 // The F10 menu's "L and R buttons" (shoulder_buttons) and these four actions are one choice. Until the player binds one of the
 // four here, F10 decides: the lines are left out of the profile and the game takes its own default for them (padbind.h). From the
 // first binding on the launcher owns all four ("shoulders = custom"). With F10 never touched, the launcher's preset is written.
@@ -94,6 +99,7 @@ struct Profile {
     std::string id, name;
     Family family = Family::Generic;
     std::string v[kActions];
+    std::string mouse[kMouseButtons];   // the keyboard's only
     bool exists = false;     // a file is on disk
     bool dirty = false;
     bool failed = false;     // the last write failed (said once)
@@ -179,6 +185,12 @@ bool valid_key_value(const std::string &s) {
 std::string trim(const std::string &s) {
     const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
     return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+bool valid_mouse_value(const std::string &s) {
+    if (s == "none") return true;
+    for (const Action &a : kKeyActions) if (mouse_can(a) && s == a.id) return true;
+    return false;
 }
 
 // the value of key in a settings.ini text, the way the runtime reads it (settings.c): the last line wins
@@ -289,7 +301,11 @@ void follow(Profile &p) {
     for (int i = 0; i < 4; ++i) p.v[kShoulder[i]] = g_f10 == F10_TRIGGERS ? kShoulderTriggers[i] : kPadPreset[kShoulder[i]];
 }
 
-void to_preset(Profile &p) { for (int i = 0; i < kActions; ++i) p.v[i] = preset_of(p.kind)[i]; p.custom = false; }
+void to_preset(Profile &p) {
+    for (int i = 0; i < kActions; ++i) p.v[i] = preset_of(p.kind)[i];
+    for (int i = 0; i < kMouseButtons; ++i) p.mouse[i] = kMousePreset[i];
+    p.custom = false;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // the file format (docs/INPUT_MAP.md)
@@ -299,9 +315,14 @@ std::string serialize(const Profile &p) {
                     "# Written by the ChronoVan launcher; the game reads it through RECOMP_INPUT_MAP (docs/INPUT_MAP.md).\n";
     if (p.kind == Kind::Pad) t += "name = " + p.name + "\nfamily = " + kFamilyKey[(int)p.family] + "\n";
     if (p.custom) t += "shoulders = custom\n";
+    if (p.kind == Kind::Keyboard) t += "# kbscan_<action> = <key>: the action is on the left of '=', the key on the right.\n";
     for (int i = 0; i < kActions; ++i) {
         if (p.kind != Kind::Keyboard && !p.custom && g_f10 != F10_UNSET && shoulder_slot(i) >= 0) continue;   // F10 decides
         t += key_prefix(p.kind) + acts(p.kind)[i].id + " = " + p.v[i] + "\n";
+    }
+    if (p.kind == Kind::Keyboard) {
+        t += "# mousebind_<button> = <action or none>: the other way round, the mouse button is on the left.\n";
+        for (int i = 0; i < kMouseButtons; ++i) t += std::string(kMouseKey[i]) + " = " + p.mouse[i] + "\n";
     }
     return t;
 }
@@ -328,6 +349,16 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
         if (key == "shoulders") { p.custom = p.kind != Kind::Keyboard && val == "custom"; continue; }
         if (key == "family") {
             for (int f = 0; f < 5; ++f) if (val == kFamilyKey[f]) p.family = (Family)f;
+            continue;
+        }
+        if (p.kind == Kind::Keyboard && key.compare(0, 10, "mousebind_") == 0) {
+            for (int i = 0; i < kMouseButtons; ++i) {
+                if (key != kMouseKey[i]) continue;
+                std::string v = val;
+                for (char &ch : v) ch = (char)SDL_tolower((unsigned char)ch);   // the game reads either case
+                if (valid_mouse_value(v)) p.mouse[i] = v;
+                else why += (why.empty() ? "" : "; ") + ("line " + std::to_string(line_no) + ": " + key + " = " + val + " is not a button action");
+            }
             continue;
         }
         const std::string pre = key_prefix(p.kind);
@@ -838,6 +869,19 @@ const char *shoulder_note(const std::string &id, int action) {
 
 bool own_shoulders(const std::string &id) { const Profile *p = by_id(id); return p && p->custom; }
 
+const char *mouse_label(int button) { return button >= 0 && button < kMouseButtons ? kMouseLabel[button] : ""; }
+bool mouse_can(const Action &a) { return a.role == Role::Guest && SDL_strncmp(a.id, "move_", 5) != 0; }
+std::string mouse_value(int button) {
+    const Profile *p = by_id("keyboard");
+    return p && button >= 0 && button < kMouseButtons ? p->mouse[button] : "none";
+}
+void set_mouse(int button, const std::string &value) {
+    Profile *p = by_id("keyboard");
+    if (!p || button < 0 || button >= kMouseButtons || !valid_mouse_value(value) || p->mouse[button] == value) return;
+    p->mouse[button] = value;
+    touch(*p);
+}
+
 void cancel() {
     if (g_wiz.active) {
         if (Profile *p = by_id(g_wiz.id)) { *p = g_wiz.backup; p->dirty = false; }
@@ -958,6 +1002,35 @@ int selftest(std::string &report) {
         check(parse("kbscan_cross = F4\nkbscan_circle = F8\n", k, why) && why.empty() && k.v[4] == "F4" && k.v[5] == "F8",
               "F4 and F8 already in a file are kept");
         check(parse("kbscan_cross = Left Shift\n", k, why) && k.v[4] == "Left Shift", "a named key reads");
+    }
+    {   // the mouse buttons: the preset is what the game does without the lines
+        auto same = [](const Profile &p, const char *a, const char *b, const char *c, const char *d, const char *e) {
+            return p.mouse[0] == a && p.mouse[1] == b && p.mouse[2] == c && p.mouse[3] == d && p.mouse[4] == e;
+        };
+        Profile k; k.kind = Kind::Keyboard; to_preset(k);
+        std::string why;
+        check(same(k, "r", "l", "none", "none", "none"), "left is R, right is L, the others nothing");
+        check(serialize(k).find("\nmousebind_left = r\nmousebind_right = l\nmousebind_middle = none\n") != std::string::npos, "keyboard.ini names all buttons");
+        Profile pad; pad.kind = Kind::Pad; to_preset(pad);
+        check(serialize(pad).find("mousebind_") == std::string::npos, "a pad's file has none of them");
+        check(parse("kbscan_cross = Space\n", k, why) && why.empty() && same(k, "r", "l", "none", "none", "none"), "a file from before has the preset");
+        check(parse("mousebind_left = triangle\nmousebind_right = none\nmousebind_middle = Cross\nmousebind_x1 = cross\nmousebind_x2 = up\n", k, why) &&
+              why.empty() && same(k, "triangle", "none", "cross", "cross", "up"), "buttons read; two may share an action");
+        Profile again; again.kind = Kind::Keyboard;
+        check(parse(serialize(k), again, why) && same(again, "triangle", "none", "cross", "cross", "up"), "buttons survive a reload");
+        check(parse("mousebind_left = move_up\nmousebind_right = start\nmousebind_middle = square\n", k, why) &&
+              why.find("mousebind_left") != std::string::npos && why.find("mousebind_right") != std::string::npos && same(k, "r", "l", "square", "none", "none"),
+              "an unusable action costs only its own button");
+        std::map<std::string, Profile> kept;
+        kept.swap(g_profiles);
+        k.id = "keyboard"; to_preset(k);
+        g_profiles["keyboard"] = k;
+        set_mouse(2, "circle");
+        set_mouse(0, "select");
+        check(mouse_value(2) == "circle" && mouse_value(0) == "r" && g_profiles["keyboard"].dirty, "choosing changes that button; a fixed action is ignored");
+        reset("keyboard");
+        check(mouse_value(2) == "none" && mouse_value(0) == "r", "reset goes back to the preset, not to none");
+        g_profiles.swap(kept);
     }
     {   // conflict: swap and replace
         Profile p; p.kind = Kind::Pad; p.id = "selftest"; to_preset(p);

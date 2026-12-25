@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 
@@ -49,6 +50,53 @@ std::string file_url(const std::string &path) {
         else url += c;
     }
     return url;
+}
+
+static std::string without_cr(std::string s) {   // a Git checkout may rewrite line endings: not a change
+    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+    return s;
+}
+
+bool build_outdated(const std::string &root, const std::string &build) {
+    const std::string kept = root + "out" + kSep + build + ".inputs" + kSep;
+    int n = 0, files = 0;
+    char **names = SDL_GlobDirectory(kept.c_str(), nullptr, 0, &n);
+    bool differs = false;
+    for (int i = 0; names && i < n && !differs; ++i) {
+        if (!file_exists(kept + names[i])) continue;   // a folder
+        std::string was, now;
+        ++files;
+        differs = !read_text(kept + names[i], was) || !read_text(root + names[i], now) || without_cr(was) != without_cr(now);
+    }
+    SDL_free(names);
+    return differs || files == 0;   // none kept: built before build.ps1 kept them
+}
+
+int build_outdated_selftest(std::string &report) {
+    const std::string root = "chronovan_selftest_build/", now = root + "patches/p.patch", was = root + "out/b.inputs/patches/p.patch";
+    int n = 0, bad = 0;
+    auto put = [](const std::string &f, const char *text) { SDL_SaveFile(f.c_str(), text, SDL_strlen(text)); };
+    auto check = [&](bool outdated, const char *what) {
+        ++n;
+        if (build_outdated(root, "b") != outdated) { ++bad; report += std::string("FAIL build: ") + what + "\n"; }
+    };
+    SDL_RemovePath(was.c_str());
+    SDL_CreateDirectory((root + "patches").c_str());
+    SDL_CreateDirectory((root + "out/b.inputs/patches").c_str());
+    put(now, "a\nb\n");
+    check(true, "nothing kept by the build");
+    put(was, "a\nb\n");
+    check(false, "same files");
+    put(was, "a\r\nb\r\n");
+    check(false, "line endings only");
+    put(now, "a\nc\n");
+    check(true, "a patch changed");
+    SDL_RemovePath(now.c_str());
+    check(true, "a patch is gone");
+    for (const char *f : {"out/b.inputs/patches/p.patch", "out/b.inputs/patches", "out/b.inputs", "out", "patches", ""})
+        SDL_RemovePath((root + f).c_str());
+    report += std::to_string(n) + " build checks, " + std::to_string(bad) + " failed\n";
+    return bad;
 }
 
 bool read_text(const std::string &path, std::string &out) {

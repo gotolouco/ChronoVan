@@ -22,7 +22,6 @@ bool relaunching();  // the script waits for this launcher to close
 
 std::string offer();        // the newer release to offer, "" when there is none
 std::string rollback_to();  // the version "Roll back" returns to, "" when there is nothing to roll back
-bool stale();               // an update changed overrides\ or patches\: the game must be built again before Play
 std::string caption();      // above the progress bar, while busy
 float progress();           // 0..1 of the download, -1 unknown
 

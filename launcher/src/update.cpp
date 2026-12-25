@@ -36,7 +36,7 @@ void (*g_log)(const std::string &) = nullptr;
 Job g_job;
 Run g_run = Run::None;
 std::string g_installed, g_tag, g_error, g_message, g_rollback_to;
-bool g_writing = false, g_relaunch = false, g_failed = false, g_stale = false, g_cleaned = false;
+bool g_writing = false, g_relaunch = false, g_failed = false, g_cleaned = false;
 float g_pct = -1;
 Uint64 g_started = 0, g_init_at = 0, g_next_read = 0;
 
@@ -90,7 +90,6 @@ void say(const std::string &message, bool failed = false) {
 }
 
 void read_state() {
-    g_stale = file_exists(in_logs(g_root, "build_stale"));
     g_rollback_to.clear();
     const std::string info = slurp(data() + "previous" + kSep + "info.txt");
     // only the folder that was updated, and only while the version that update installed is still the one here
@@ -221,7 +220,7 @@ void frame() {
         }
     }
     if (!g_cleaned && SDL_GetTicks() - g_init_at > kGoodStartMs) { g_cleaned = true; clean_up(); }
-    if (SDL_GetTicks() >= g_next_read) { g_next_read = SDL_GetTicks() + 1000; read_state(); }   // a build clears the stamp
+    if (SDL_GetTicks() >= g_next_read) { g_next_read = SDL_GetTicks() + 1000; read_state(); }
 }
 
 void shutdown() {
@@ -234,7 +233,6 @@ bool busy() { return g_run == Run::Install; }
 bool writing() { return busy() && g_writing; }
 bool cancellable() { return busy() && !g_writing; }
 bool relaunching() { return g_relaunch; }
-bool stale() { return g_stale; }
 float progress() { return g_writing ? -1 : g_pct; }
 std::string rollback_to() { return g_rollback_to; }
 

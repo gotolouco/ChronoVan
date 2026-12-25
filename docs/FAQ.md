@@ -42,7 +42,8 @@ dialogs and carries on.
 ### How do I update ChronoVan?
 From v0.3.1 on, the launcher shows **Update to vX (beta)** when there is a newer release. It downloads the release,
 checks its SHA-256, replaces its own files and starts again. Your saves, builds, logs and chosen files stay. If the
-update changed the game's patches, **Play** stays off until you press **Rebuild**. Settings has **Roll back to vX**.
+update changed the game's patches, the launcher says so and **Play** stays off until you press **Rebuild** (from v0.3.3
+on, also when you update by hand). Settings has **Roll back to vX**.
 From v0.3 or older, download the new zip once by hand. More: [LIMITATIONS.md](LIMITATIONS.md#the-updater-beta).
 
 ### Do the mouse options affect other games?

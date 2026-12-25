@@ -105,7 +105,8 @@ analyze, recompile and build (`tools\phase2_reseed.ps1` does exactly that, D20).
 Each build lives in its own folder under `out\` (ignored). `builds.json` is the list of record: its `status` field says which
 one is played (`play`), kept (`supported`), only for rollback (`archived`) or only for diagnostics (`diag`).
 `tools\build.ps1 -Set <f32m|hotkey|shadow|diag>` builds into `out\PCSA00068_<set>` and keeps an older folder of that name as
-`.prev_<stamp>`.
+`.prev_<stamp>`. It also keeps a copy of the patches and pack it used in `out\PCSA00068_<set>.inputs`; the launcher asks
+for a rebuild when they differ from the ones in the folder.
 
 | Folder | Build | Status |
 |---|---|---|

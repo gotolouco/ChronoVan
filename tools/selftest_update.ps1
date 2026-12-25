@@ -28,9 +28,9 @@ function Write-Manifest([string]$Dir, [string]$Version, [hashtable]$Files) {
 }
 
 $v1 = @{ 'ChronoVan.exe' = 'exe1'; 'SDL3.dll' = 'dll'; 'tools/update.ps1' = 'u1'; 'tools/nativ.lock' = "Commit=aaa`nNativRelease=r1`n"
-         'overrides/T/pack.toml' = 'pack1'; 'docs/gone.md' = 'gone'; 'README.md' = 'one'; '.chronovan' = '' }
+         'overrides/T/pack.toml' = 'pack1'; 'patches/p/p.patch' = 'patch1'; 'docs/gone.md' = 'gone'; 'README.md' = 'one'; '.chronovan' = '' }
 $v2 = @{ 'ChronoVan.exe' = 'exe2'; 'SDL3.dll' = 'dll'; 'tools/update.ps1' = 'u2'; 'tools/nativ.lock' = "Commit=aaa`nNativRelease=r1`n"
-         'overrides/T/pack.toml' = 'pack2'; 'docs/new.md' = 'new'; 'README.md' = 'two'; '.chronovan' = '' }
+         'overrides/T/pack.toml' = 'pack2'; 'patches/p/p.patch' = 'patch1'; 'docs/new.md' = 'new'; 'README.md' = 'two'; '.chronovan' = '' }
 $mine = @('tools/nativ/x', 'tools/git/x', 'out/saves/x', 'logs/x', 'pkg/x', 'firmware/x', 'my notes.txt')
 
 function New-Install([string]$Binary = '') {
@@ -94,6 +94,37 @@ try {
   Check 'apply: staging removed' (-not (Test-Path -LiteralPath "$i.data\update\local"))
   $rc = Invoke-Updater $i @('-Rollback')
   Check 'rollback: previous files back' ($rc -eq 0 -and (Test-Untouched $i) -and (Test-Mine $i))
+
+  # a release that changes only patches\ asks for a rebuild too; one that changes neither patches\ nor overrides\ does not
+  $only = $v1.Clone(); $only['patches/p/p.patch'] = 'patch2'
+  $i = New-Install
+  $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', (New-Zip 'v1.1' $only))
+  Check 'only patches\ changed: rebuild marked' ($rc -eq 0 -and (Get-Text $i 'overrides/T/pack.toml') -eq 'pack1' -and (Test-Path -LiteralPath (Join-Path $i 'logs\build_stale')))
+  $neither = $v1.Clone(); $neither['README.md'] = 'two'
+  $i = New-Install
+  $rc = Invoke-Updater $i @('-Apply', '-FromLocalZip', (New-Zip 'v1.1' $neither))
+  Check 'patches\ and overrides\ unchanged: no rebuild mark' ($rc -eq 0 -and (Get-Text $i 'README.md') -eq 'two' -and -not (Test-Path -LiteralPath (Join-Path $i 'logs\build_stale')))
+
+  # rolling back to a version that keeps no copies of its build's inputs drops ours; to one that keeps them, not
+  $i = New-Install
+  $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)
+  Put $i 'out/T_x.inputs/patches/set.json' 'kept'
+  $rc = Invoke-Updater $i @('-Rollback')
+  Check 'rollback to a version without copies: copies removed' ($rc -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $i 'out\T_x.inputs')) -and (Test-Mine $i))
+  $i = New-Install
+  $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)
+  Put $i 'tools/build.ps1' '$kept = "$dest.inputs"'
+  Put $i 'out/T_x.inputs/patches/set.json' 'kept'
+  $rc = Invoke-Updater $i @('-Rollback')
+  Check 'rollback to a version with copies: copies kept' ($rc -eq 0 -and (Get-Text $i 'out/T_x.inputs/patches/set.json') -eq 'kept')
+  $i = New-Install
+  $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)
+  Put $i 'out/T_x.inputs/patches/set.json' 'kept'
+  $held = [IO.File]::Open((Join-Path $i 'out\T_x.inputs\patches\set.json'), 'Open', 'Read', 'Read')
+  try { $rc = Invoke-Updater $i @('-Rollback') } finally { $held.Dispose() }
+  Check 'copies held open: files restored, warned, no error' ($rc -eq 0 -and (Test-Untouched $i) -and (Get-Text $i 'logs/update.log') -match 'could not be cleared')
+  # the rollback knows a build.ps1 keeps copies by this text: renaming it there must fail here
+  Check 'build.ps1 still has the text the rollback looks for' ([bool](Select-String -LiteralPath (Join-Path (Split-Path -Parent $updater) 'build.ps1') -SimpleMatch '$dest.inputs' -Quiet))
 
   $i = New-Install
   $null = Invoke-Updater $i @('-Apply', '-FromLocalZip', $good)

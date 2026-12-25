@@ -188,6 +188,13 @@ function Restore-Previous {
   if ($plan.touchesBuild) {
     if (Test-Path -LiteralPath $Stale) { if (-not $plan.staleBefore) { [IO.File]::Delete($Stale) } }
     elseif (-not $cutShort) { Write-Text $Stale "$($plan.from)`n" }   # a build was made since the update: it is stale now
+    # a version whose build.ps1 keeps no copies of its inputs never refreshes ours: after a rebuild there they would
+    # describe a build that is gone, and a later launcher would take the old one for current
+    $builder = Join-Path $Root 'tools\build.ps1'
+    if (-not $cutShort -and -not ((Test-Path -LiteralPath $builder) -and (Select-String -LiteralPath $builder -SimpleMatch '$dest.inputs' -Quiet))) {
+      try { Get-ChildItem -LiteralPath (Join-Path $Root 'out') -Directory -Filter '*.inputs' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force }
+      catch { Say "warning: files restored, but the build copies could not be cleared (out\*.inputs): press Rebuild after your next update. $($_.Exception.Message)" }
+    }
   }
   if (Test-Path -LiteralPath $Marker) { [IO.File]::Delete($Marker) }
   return [string]$plan.from

@@ -84,3 +84,7 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D77 | 2026-12-22 | The launcher caps its frame rate (#11) | active |
 | D78 | 2026-12-23 | L and R: the F10 choice holds until the launcher binds them | active; two sentences corrected by D79 |
 | D79 | 2026-12-24 | The launcher edits the F10 input options | active |
+| D80 | 2026-12-25 | The mouse buttons are set in keyboard.ini, button first | active |
+| D81 | 2026-12-25 | The launcher is decorated at Christmas | active |
+| D82 | 2026-12-25 | The launcher compares the build with its inputs | active |
+| D83 | 2026-12-25 | A rollback past the input copies deletes them | active |

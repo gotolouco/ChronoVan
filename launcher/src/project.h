@@ -15,6 +15,9 @@ std::string file_url(const std::string &path);   // file:///... for SDL_OpenURL
 double free_gb(const std::string &dir);           // free space on the drive holding dir (an existing folder); -1: unknown
 std::string user_data_dir();                      // the launcher's folder in the user's data, with a trailing separator; "": none
 bool read_text(const std::string &path, std::string &out);
+// true when out\<build>.inputs (the patches and pack tools\build.ps1 built from) is missing or differs from the files under root
+bool build_outdated(const std::string &root, const std::string &build);
+int build_outdated_selftest(std::string &report);   // writes under the current folder; returns the number of failures
 std::string json_string(const std::string &obj, const std::string &key);   // the first "key": "value" in obj, "" when none
 std::string input_dir();                          // the keyboard and controller profiles (docs/INPUT_MAP.md), with a trailing separator; "": no user data folder
 std::string nativ_shared_settings();              // the settings.ini every Nativ game reads; "": no user data folder
