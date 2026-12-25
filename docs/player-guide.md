@@ -18,6 +18,11 @@ The launcher is not signed, so Microsoft Defender or SmartScreen may warn about 
 
 From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** when it appears, then confirm. **Settings** has **Roll back to vX**, **Update from a zip** and a switch for the check. If your build is older than the game's patches, the launcher says so and Play waits until you press **Rebuild**. From v0.3.3 on this also works after you update by hand. v0.3 and older are updated by hand: extract the new zip over your folder.
 
+## Frame rate and language
+In the launcher, **Settings > Game**, with the game closed:
+- **Frame rate**: 30 is the original. 60 to 240 set the most frames a second; **Uncapped** sets no limit. A PC that cannot reach the limit runs as fast as it can, at the right game speed. Above 60 the picture can tear on AMD graphics cards.
+- **Language**: English, French, Spanish (Latin America) or Portuguese (Brazil), for text, voices and subtitles. **Automatic** follows Windows, and is English when Windows uses another language.
+
 ## Keyboard and mouse
 | Action | Key |
 |---|---|

@@ -16,7 +16,8 @@ decision log ([DECISIONS.md](../DECISIONS.md), index in [decisions/INDEX.md](dec
 | Lighting: hard-edged shapes | Fixed | Shadow quad near Sly (D53, D55); shards, laser rectangle and light cones came from instanced draws (`patches/gxm_instancing`, D69) | None seen on the play build |
 | Lighting: lamp glow | Partial | F32M shadow / glow input read as F32; atlas fix in the play build (D52, D54) | Glow strength may be slightly off |
 | Run-to-run repeatability | Limited | Two identical runs differ even on the fixed clock (D28, D47) | Pixel A/B only works on still scenes |
-| Performance | Works | 30 FPS paced, ~81 FPS unpaced on the dev PC (Ryzen 5 5500 + Radeon RX 7600) | Numbers are not a baseline for other machines |
+| Performance | Works | 30 FPS by default; 120 and 144 hold in light scenes on the dev PC (Ryzen 5 5500 + Radeon RX 7600), heavy scenes drop to about 100-130 (D84) | Numbers are not a baseline for other machines |
+| Picture above 60 FPS | Works with limits | Where the driver has no mailbox mode (AMD on Windows) the window presents without vsync (D84) | The picture can tear; a limit of 30 or 60 keeps vsync |
 | Other regions and versions | Untested | Only PCSA00068 (USA) 1.00 is in `overrides/PCSA00068/pack.toml` | Other dumps may not import or may mis-hook |
 
 ## The updater (beta)

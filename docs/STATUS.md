@@ -5,7 +5,7 @@ _Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md
 
 | | |
 |---|---|
-| Release | [`v0.3.3`](https://github.com/gotolouco/ChronoVan/releases/tag/v0.3.3) |
+| Release | [`v0.4.0`](https://github.com/gotolouco/ChronoVan/releases/tag/v0.4.0) |
 | Title | Sly Cooper: Thieves in Time, PCSA00068 (USA) 1.00 |
 | Backend | Project Nativ `1707e50` (pinned in [`tools/nativ.lock`](../tools/nativ.lock)) |
 | Play build | `PCSA00068_shadow` (status `play` in [`builds.json`](../builds.json)) |
@@ -24,6 +24,10 @@ _Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md
 - Instanced effects drawn correctly: `sceGxmDrawInstanced` honours the index wrap and per-instance streams
   (`patches/gxm_instancing`, D69, in every build set). Gone on the play build: the yellow shards around Sly, the dark
   rectangle around the green laser (Paris laser scene, D58-D67) and the hard-edged light cones (D52-D57, D64-D65).
+- The launcher's Language choice (D85): all four languages reported good by hand on Windows on 2026-12-25.
+- Frame rates above 30 (D84): played by hand on 2026-12-25 with no fault reported. In a 10-minute session's log, 120 and 144 held
+  steady in light scenes; with a higher limit or none the game mostly ran at 180 to 300. Heavy scenes drop to about 100-130 at any
+  limit above that (Ryzen 5 5500 + Radeon RX 7600).
 
 ## Under active investigation
 - Nothing open in rendering. Lamp glow strength may still be slightly off (its F32M input reads zero).

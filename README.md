@@ -34,7 +34,8 @@
 
 ChronoVan turns **your own** PS Vita copy of *Sly Cooper: Thieves in Time* (PCSA00068, USA 1.00) into a native Windows
 game. [Project Nativ](https://github.com/TheLostPantheon/nativ) recompiles the game's code once, on your PC, before you
-play: nothing is emulated while you play. It runs at 30 FPS, with sound, saves and controller support.
+play: nothing is emulated while you play. It runs at the original 30 FPS or, if you choose so, from 60 up to
+uncapped, in English, French, Spanish or Portuguese, with sound, saves and controller support.
 
 > **No game files are distributed here.** You bring your own legally obtained copy; it is converted on your own PC.
 
