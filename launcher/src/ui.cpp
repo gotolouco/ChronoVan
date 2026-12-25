@@ -584,6 +584,56 @@ void chrono_motes() {
     }
 }
 
+// Christmas decorations: 20 December to 6 January by the PC's clock, under the same Animations setting
+constexpr bool christmas_season(int month, int day) { return (month == 12 && day >= 20) || (month == 1 && day <= 6); }
+static_assert(!christmas_season(12, 19) && christmas_season(12, 20) && christmas_season(12, 31) && christmas_season(1, 1) &&
+              christmas_season(1, 6) && !christmas_season(1, 7) && !christmas_season(11, 25), "Christmas season bounds");
+bool christmas() {
+    static Uint64 next = 0;
+    static bool on = false;
+    if (SDL_GetTicks() >= next) {   // the clock is read once a second, not every frame
+        SDL_Time now = 0;
+        SDL_DateTime d = {};
+        on = SDL_GetCurrentTime(&now) && SDL_TimeToDateTime(now, &d, true) && christmas_season(d.month, d.day);
+        next = SDL_GetTicks() + 1000;
+    }
+    return on;
+}
+
+// snow() and lights(): like chrono_motes, no state (positions and colours come from the clock)
+void snow() {
+    for (int i = 0; i < 90; ++i) {
+        const float depth = hash01(i, 11);   // near flakes are larger, faster and brighter
+        const float y = std::fmod(g_t * (14 + 30 * depth) + 660 * hash01(i, 12), 660.0f) - 10;
+        const float x = 960 * hash01(i, 13) + std::sin(g_t * (0.5f + 0.7f * hash01(i, 14)) + i) * (6 + 10 * depth);
+        g_dl->AddCircleFilled(P(x, y), S(0.8f + 1.9f * depth), IM_COL32(235, 244, 255, (int)(70 + 150 * depth)));
+    }
+}
+
+void lights() {
+    static const ImU32 cols[] = {IM_COL32(255, 80, 70, 255), IM_COL32(255, 205, 80, 255), IM_COL32(90, 220, 110, 255),
+                                 IM_COL32(100, 180, 255, 255)};
+    const float span = 80, top = 5, sag = 9;
+    for (int k = 0; k < 12; ++k) {   // the wire, sagging between hooks
+        ImVec2 last = P(k * span, top);
+        for (int j = 1; j <= 8; ++j) {
+            const float u = j / 8.0f;
+            const ImVec2 now = P((k + u) * span, top + 4 * sag * u * (1 - u));
+            g_dl->AddLine(last, now, IM_COL32(40, 90, 55, 255), S(1.4f));
+            last = now;
+        }
+        for (int j = 0; j < 3; ++j) {
+            const float u = (j + 0.5f) / 3, x = (k + u) * span, y = top + 4 * sag * u * (1 - u) + 4.5f;
+            const int n = k * 3 + j;
+            const float lit = 0.55f + 0.45f * std::sin(g_t * 2.6f + n * 2.1f);
+            const ImU32 c = cols[n % 4];
+            g_dl->AddCircleFilled(P(x, y), S(7.5f), alpha(c, 0.22f * lit));
+            g_dl->AddCircleFilled(P(x, y), S(3.2f), alpha(c, 0.35f + 0.65f * lit));
+            g_dl->AddRectFilled(P(x - 1.5f, y - 5.5f), P(x + 1.5f, y - 2.5f), IM_COL32(60, 60, 70, 255));
+        }
+    }
+}
+
 void particles_draw() {
     for (size_t i = 0; i < g_parts.size();) {
         Particle &q = g_parts[i];
@@ -1587,7 +1637,8 @@ void app_frame() {
     sprite("base", 0, 0);   // window frame, banner with the title, the Your files card, the progress track
     glint("glint_base", 0, 0);
     twinkles();
-    chrono_motes();
+    if (anim() && christmas()) { snow(); lights(); }
+    else chrono_motes();
 
     if (!g_ready) {
         sprite("stamp_red", 53.2f, 80.3f);
