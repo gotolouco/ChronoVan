@@ -21,6 +21,7 @@ From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** wh
 ## Frame rate and language
 In the launcher, **Settings > Game**, with the game closed:
 - **Frame rate**: 30 is the original. 60 to 240 set the most frames a second; **Uncapped** sets no limit. A PC that cannot reach the limit runs as fast as it can, at the right game speed. Above 60 the picture can tear on AMD graphics cards.
+- **VSync above 60 FPS**: stops that tearing, and can lower the frame rate. Off by default.
 - **Language**: English, French, Spanish (Latin America) or Portuguese (Brazil), for text, voices and subtitles. **Automatic** follows Windows, and is English when Windows uses another language.
 
 ## Keyboard and mouse
@@ -78,4 +79,4 @@ They live in `%LOCALAPPDATA%\ProjectNativ\Nativ\library\decrypted\PCSA00068\reco
 `phase2_play_manual.ps1` backs that folder up at start and copies every save the game writes to `out\saves\manual_<stamp>\`.
 
 ## Known issues
-Lamp glow slightly off (see [RENDER_NOTES.md](RENDER_NOTES.md)), PSN / Cross-Save menus answering as offline. See also the [FAQ](FAQ.md).
+PSN / Cross-Save menus answering as offline. See also the [FAQ](FAQ.md).

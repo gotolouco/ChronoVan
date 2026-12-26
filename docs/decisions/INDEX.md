@@ -90,3 +90,5 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D83 | 2026-12-25 | A rollback past the input copies deletes them | active |
 | D84 | 2026-12-25 | The frame rate is a setting, 30 to 240 or no limit | active |
 | D85 | 2026-12-25 | The language is set in the launcher | active |
+| D86 | 2026-12-25 | VSync above 60 FPS is a launcher option | active |
+| D87 | 2026-12-25 | The game's waits last as long as it asks on Windows | active |

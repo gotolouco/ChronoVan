@@ -677,3 +677,19 @@ Finding: this release runs in four languages: the list at `0x81839098` holds Eng
 Pick: the pack's `LANGUAGES` lists the four, which turns on Nativ's own `game_language` setting. The launcher shows that list and writes the choice to the game's own `settings.ini`. **Automatic**, the default, follows Windows (`RECOMP_GAME_LANGUAGE` for that start); English if Windows uses none of the four. `phase2_play_manual.ps1` now copies the pack from `overrides\`: it restored an old `pack.toml.bak`, which would have hidden the list.
 Reason: showing the 15 text-only languages was rejected: the game does not accept them, and they have no voices.
 Rollback: revert the commit. A `game_language` line left in `settings.ini` is ignored without the pack's list.
+
+## [2026-12-25 20:25] D86 - VSync above 60 FPS is a launcher option
+
+Finding: above 60 FPS the window presents without vsync where the driver has no mailbox mode (D84), and the picture can tear.
+Pick: **Settings > Game > VSync above 60 FPS**, off by default, kept in the launcher's own settings. When it is on, Play starts the game with `RECOMP_PRESENT_MODE=fifo`, which the runtime already honours.
+Reason: vsync can hold the GPU's one queue until a refresh, so it stays a choice. No change to the runtime, so no rebuild for it. A driver with mailbox does not tear; there the option only swaps mailbox for vsync.
+Rollback: turn the option off; or revert the commit. A `vsync` line left in the launcher's settings is ignored.
+Result (2026-12-25, 22:54 and 22:58, limit 144): the log shows vsync kept with the option on and dropped with it off, and 143 to 144 FPS in light scenes both ways. By eye there was no difference on this PC.
+
+## [2026-12-25 22:05] D87 - The game's waits last as long as it asks on Windows
+
+Finding: in two stress runs (`bench.ps1 -Mode stress`, 119.3 and 116.4 FPS, `RECOMP_WAIT_STATS`) the game's TrophyThread kept 99.6 percent of a core busy, although it only waits 1 ms at a time. `h_delay` (kernel.c) calls `nanosleep(&ts, &ts)`, and Nativ's Windows version, `win32_nanosleep`, cleared the second argument before it read the first. Every `sceKernelDelayThread` was a wait of 0, which `plat_sleep_ns` makes a 100 us busy loop: a play session of about 640 s counted 6.47 million calls from that one thread. The same runs show the limit of the frame rate: AglRenderThread is about 95 percent busy, and holds the renderer lock for about half of its time.
+Pick: `patches/win32_sleep`, in every set: read the time first.
+Reason: the wait is what the game asks for and what the console does. All its delays change with it, the loading screen's and the sound threads' too, so those need play.
+Rollback: remove `win32_sleep` from `patches/set.json` and rebuild.
+Result (2026-12-25): two stress runs on the new build, 121.8 and 116.5 FPS: no change in the frame rate beyond the noise. TrophyThread uses 0.6 percent of a core, from 99.6. Two sessions played by hand with no fault reported.

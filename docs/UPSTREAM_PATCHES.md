@@ -12,6 +12,7 @@ on the fork `gotolouco/nativ`; the maintainer reimplements or reuses it with a `
 | `diag/skip_fprog` | Generic debug switch | **Candidate** | 4 lines |
 | shadow atlas edits (inside `shadow_build`) | Generic GPU-path texture resolution | **Candidate, after splitting** | part of 25 lines |
 | `touch_hotkey` | Generic feature, title-specific default | **Candidate, reworked** | 15 lines |
+| `win32_sleep` | Generic Windows bug fix (`win32_nanosleep`) | **Candidate** | 3 lines |
 | `bugmark_f11` | ChronoVan workflow | No | 22 lines |
 | `diag_effects` | Investigation instrumentation | No (as is) | 440 lines |
 | `vm_chunk_commit` | Low-memory Wine VM workaround | No | 146 lines |
@@ -59,6 +60,10 @@ layout) tap the point from `RECOMP_TOUCH_HOTKEY=x,y`, through the mouse's touch 
 once. The mechanism is generic (any game with an on-screen icon), but the default `124,1040` is this game's Binocucom
 icon. To upstream: make the point a per-title pack setting (for example `TOUCH_HOTKEY = "124,1040"` in `pack.toml`),
 no default point, and keep the shortcuts-table row. Check first that F3 / L3 are free in Nativ's current key map.
+
+**`win32_sleep` - `win32_nanosleep` reads the time before it clears the remainder.** `h_delay` passes the same `timespec` as both
+arguments, so on Windows every `sceKernelDelayThread` slept 0, which `plat_sleep_ns` turns into a 100 us busy loop. Affects every
+title on Windows. Evidence: D87.
 
 ## ChronoVan only
 

@@ -131,7 +131,6 @@ F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game; the launcher does no
 
 ## Known issues
 
-- Lamp glow may look slightly weaker than on the Vita.
 - PSN online features, Cross-Save and the AR camera are not supported; the game shows its own offline messages.
 
 More: [docs/LIMITATIONS.md](docs/LIMITATIONS.md) · [docs/FAQ.md](docs/FAQ.md) · [docs/ROADMAP.md](docs/ROADMAP.md). Found a bug? Open an issue with the

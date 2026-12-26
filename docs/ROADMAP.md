@@ -11,6 +11,11 @@ Written and played on Windows:
 - [x] Frame rate setting: 30, 60, 90, 120, 144, 165, 240 or Uncapped (D84).
 - [x] Language setting: English, French, Spanish (Latin America) and Portuguese (Brazil) (D85).
 
+In the same release:
+
+- [x] VSync above 60 FPS, a launcher option (D86).
+- [x] A game thread that kept a whole processor core busy (D87): from 99.6 to 0.6 percent of a core.
+
 Before the release:
 
 - [x] Play the current build with the limit at 30: a steady 30.0 for almost 6 minutes (2026-12-25).
@@ -21,16 +26,12 @@ Before the release:
 ## After that
 
 ### Performance
-- Heavy scenes run at about 100 to 130 FPS on the main test PC (Ryzen 5 5500 + Radeon RX 7600), below the higher limits. Find
-  what holds them back, then try Project Nativ's profile-guided build (`vitarecomp pgo`), which has not been tried here.
-- Above 60 FPS the picture can tear on AMD graphics cards. Look for a way to avoid it without losing the frame rate.
+- Heavy scenes run at about 100 to 130 FPS on the main test PC (Ryzen 5 5500 + Radeon RX 7600). The render thread is what holds
+  them back: about 95 percent busy (D87). Find what it spends its time on.
+- Measure Project Nativ's profile-guided build (`vitarecomp pgo`; about 7 percent on another game, by its own numbers). Left out of
+  v0.4.0: it compiles the whole game again on every player's PC, and its options are split at spaces, so a Windows user name with
+  one would break the build.
 - Collect frame rates from other PCs: every number so far comes from one.
-
-### Picture
-- Lamp glow may be slightly weaker than on the Vita: the shadow texture it reads is all zeros
-  ([RENDER_NOTES.md](RENDER_NOTES.md)).
-- Settle the hard-edged rectangle near Sly. LIMITATIONS.md lists it as fixed, while the FAQ and STATUS.md still list it as open.
-  A save from a room that shows it would decide.
 
 ### Controllers
 - Try a real DualShock 3, and the set-up steps for a controller the launcher does not know. Only the launcher's selftest covers
@@ -40,8 +41,6 @@ Before the release:
 - Offer the general runtime fixes to Project Nativ, in the order of [UPSTREAM_PATCHES.md](UPSTREAM_PATCHES.md). The first one is
   proposed ([issue #175](https://github.com/TheLostPantheon/nativ/issues/175)).
 - Move to a newer Project Nativ once it carries some of those fixes, and drop the matching patches.
-- Bring [BUILDING.md](BUILDING.md) in line with `tools\build.ps1` and the current play build.
-- Make `tools\phase2_syntax_check.ps1` find new scripts by itself: part of its list is written by hand.
 
 ## Ideas
 

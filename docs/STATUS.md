@@ -24,13 +24,14 @@ _Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md
 - Instanced effects drawn correctly: `sceGxmDrawInstanced` honours the index wrap and per-instance streams
   (`patches/gxm_instancing`, D69, in every build set). Gone on the play build: the yellow shards around Sly, the dark
   rectangle around the green laser (Paris laser scene, D58-D67) and the hard-edged light cones (D52-D57, D64-D65).
+- **VSync above 60 FPS** in the launcher (D86), and the game's waits at their real length (D87): played by hand on 2026-12-25.
 - The launcher's Language choice (D85): all four languages reported good by hand on Windows on 2026-12-25.
 - Frame rates above 30 (D84): played by hand on 2026-12-25 with no fault reported. In a 10-minute session's log, 120 and 144 held
   steady in light scenes; with a higher limit or none the game mostly ran at 180 to 300. Heavy scenes drop to about 100-130 at any
   limit above that (Ryzen 5 5500 + Radeon RX 7600).
 
 ## Under active investigation
-- Nothing open in rendering. Lamp glow strength may still be slightly off (its F32M input reads zero).
+- Nothing open in rendering.
 - Details: [RENDER_NOTES.md](RENDER_NOTES.md).
 - Missed functions: the static analysis can miss a function that the game only calls on some runs. When that happens the
   game stops with exit code 2 and the log says `the run found a function the analysis missed: 0x... thumb in seeds.txt`.
@@ -49,5 +50,4 @@ _Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md
 PSN online features, Cross-Save cloud, AR camera: see [LIMITATIONS.md](LIMITATIONS.md).
 
 ## Next
-- Fix the quad near Sly once a frame shows it reliably (needs a save from the room where it appears).
 - Upstream the generic runtime patches to Project Nativ: triage in [UPSTREAM_PATCHES.md](UPSTREAM_PATCHES.md).

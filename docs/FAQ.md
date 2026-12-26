@@ -35,9 +35,6 @@ Expected. PSN (`SceNpTus`, content rating) and AR camera features are stubbed; t
 dialogs and carries on.
 
 ### Known visual issues
-- A hard-edged translucent or dark rectangle can appear near Sly in some rooms (suspected blob-shadow pass). Under
-  investigation; see [RENDER_NOTES.md](RENDER_NOTES.md).
-- Light glow around lamps and windows may be slightly off in strength (its F32M input reads zero).
 - Two identical runs are not pixel-identical even on the fixed clock, so tiny shimmer between runs is not a bug.
 
 ### How do I update ChronoVan?

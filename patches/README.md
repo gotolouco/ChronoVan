@@ -1,7 +1,7 @@
 # ChronoVan — Patches
 
 Diffs against Project Nativ at commit `1707e5053045694b11986464cfa5819efdcf0e70`, applied in `tools\nativ`
-(see [../docs/BUILDING.md](../docs/BUILDING.md#4-apply-the-project-patches)). They modify GPL-2.0-or-later code and are
+(see [../docs/BUILDING.md](../docs/BUILDING.md#5-the-same-by-hand)). They modify GPL-2.0-or-later code and are
 distributed under the same licence. The repository holds only the diffs; unmodified rollback copies of the patched files are
 kept locally in `tools\patches\<name>\orig\` and are not committed (git ignores them). The patches are made with LF line
 endings: on a CRLF checkout of Nativ apply them with `git apply --ignore-whitespace`.
@@ -17,6 +17,7 @@ endings: on a CRLF checkout of Nativ apply them with `git apply --ignore-whitesp
 | [`gxm_instancing/gxm_instancing.diff`](gxm_instancing/gxm_instancing.diff) | `runtime/gfx/gxm_sony.c` | `sceGxmDrawInstanced` as the hardware draws it: position i reads index i % wrap and instance i / wrap; per-instance streams (index source 2, 3) step per instance. Unrolled into a plain draw in a guest scratch ring. Also `RECOMP_LOG_INSTANCED=1` (diagnostic, off by default). Fixes the hard-edged yellow shards around Sly, coins and enemies. `upstream.diff` in the same folder is the fix alone, for Project Nativ ([UPSTREAM_PATCHES.md](../docs/UPSTREAM_PATCHES.md)) | Kept; in every set | D69 |
 | [`input_map/input_map.patch`](input_map/input_map.patch) | `runtime/ui/window.c`, `runtime/ui/overlay.cpp` | `RECOMP_INPUT_MAP=<dir>`: the launcher's keyboard (`keyboard.ini`, SDL scancodes) and controller profiles (`<guid>.ini`, else `default.ini`) are the only source of the bindings; F1, F2, F3, F5, F7, F10, F12 and Esc can never be bound; the F10 Controls page shows them read-only; when the active pad is unplugged another one takes over. No effect when unset or in a scripted run (`RECOMP_HEADLESS`). Format: [../docs/INPUT_MAP.md](../docs/INPUT_MAP.md). Apply after `shadow_build` | New; compiled, not yet played | D73 |
 | [`frame_rates/frame_rates.patch`](frame_rates/frame_rates.patch) | `runtime/gfx/display.c`, `runtime/core/hooks.c`, `settings.h`, `runtime/ui/overlay.cpp`, `runtime/ui/window.c` | Any frame rate for a game whose pack says `RECOMP_GAME_OPTIONS=frame_rates`: `frame_rate` in `settings.ini` is the limit (30 the game's own timing, 0 none), and the hooks named in the pack's `HOOKS` / `IHOOKS` give the game the real time of each frame. In every set: the pack names its hooks, so a build without it does not link | Played on Windows at 60, 120, 144 and above | D84 |
+| [`win32_sleep/win32_sleep.patch`](win32_sleep/win32_sleep.patch) | `runtime/platform/win32_compat.c` | The game's own waits (`sceKernelDelayThread`) last as long as it asks on Windows: each became a 100 us busy loop, and one thread kept a whole processor core busy | Played on Windows | D87 |
 | [`vm_chunk_commit/win32_chunk_commit.patch`](vm_chunk_commit/win32_chunk_commit.patch) | `runtime/platform` (`plat_reserve`) | Commit guest memory in 256 MB chunks so Wine in a 4 GB VM can load `game.img` | VM only; **do not apply on Windows** | D11 |
 
 Rollback: `git -C tools\nativ checkout -- <file>`, or reverse a patch with `git apply -R --ignore-whitespace <patch>`, then

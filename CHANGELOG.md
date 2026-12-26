@@ -9,9 +9,13 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 ### Added
 - **Settings > Game > Frame rate** in the launcher: 30 (the original, and the default), 60, 90, 120, 144, 165, 240 or Uncapped. The same choice is in the game's F10 menu, where it applies at once (D84). Above 60 the picture can tear on AMD graphics cards.
 - **Settings > Game > Language** in the launcher: English, French, Spanish (Latin America) and Portuguese (Brazil), the languages of this release, for text, voices and subtitles (D85).
+- **Settings > Game > VSync above 60 FPS** in the launcher, off by default: stops that tearing, and can lower the frame rate (D86).
 
 ### Changed
 - The language is **Automatic** until you pick one: the game starts in Windows' language when it has it, no longer always in English.
+
+### Fixed
+- One of the game's threads kept a whole processor core busy all the time on Windows (D87).
 
 ## [v0.3.3] - 26/12/25
 
