@@ -9,7 +9,8 @@
     "diag_effects",
     "gxm_instancing",
     "input_map",
-    "frame_rates"
+    "frame_rates",
+    "win32_sleep"
   ],
   "rules": [
     {
@@ -50,25 +51,29 @@
     "vm_chunk_commit": "vm_chunk_commit/win32_chunk_commit.patch",
     "gxm_instancing": "gxm_instancing/gxm_instancing.diff",
     "input_map": "input_map/input_map.patch",
-    "frame_rates": "frame_rates/frame_rates.patch"
+    "frame_rates": "frame_rates/frame_rates.patch",
+    "win32_sleep": "win32_sleep/win32_sleep.patch"
   },
   "sets": {
     "f32m": [
       "f32m",
       "gxm_instancing",
-      "frame_rates"
+      "frame_rates",
+      "win32_sleep"
     ],
     "hotkey": [
       "f32m",
       "touch_hotkey",
       "gxm_instancing",
-      "frame_rates"
+      "frame_rates",
+      "win32_sleep"
     ],
     "shadow": [
       "shadow_build",
       "gxm_instancing",
       "input_map",
-      "frame_rates"
+      "frame_rates",
+      "win32_sleep"
     ],
     "diag": [
       "shadow_build",
@@ -76,7 +81,8 @@
       "diag_effects",
       "gxm_instancing",
       "input_map",
-      "frame_rates"
+      "frame_rates",
+      "win32_sleep"
     ]
   }
 }
