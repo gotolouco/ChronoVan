@@ -1011,6 +1011,8 @@ void game_panel_rows() {
         }
         ImGui::EndTable();
     }
+    if (ImGui::Checkbox("VSync above 60 FPS", &g_settings.vsync)) g_settings.save();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stops the picture from tearing on AMD graphics cards. Can lower the frame rate.");
     ImGui::EndDisabled();
     ImGui::PushTextWrapPos(0);
     if (!installed) ImGui::TextDisabled("Build the game first.");
@@ -1769,9 +1771,11 @@ void app_frame() {
     if (play_pressed) {   // the game reads the profiles from the folder named in its environment (docs/INPUT_MAP.md)
         input::set_game_env();
         set_language_env();
+        if (g_settings.vsync) SDL_setenv_unsafe("RECOMP_PRESENT_MODE", "fifo", 1);
         play_started = run(Task::Play, "phase2_play_manual.ps1", play_args(), "Game running...");
         input::clear_game_env();
         SDL_unsetenv_unsafe("RECOMP_GAME_LANGUAGE");
+        if (g_settings.vsync) SDL_unsetenv_unsafe("RECOMP_PRESENT_MODE");
     }
     if (play_started && g_settings.minimize_on_play) SDL_MinimizeWindow(g_window);
 

@@ -56,6 +56,7 @@ struct Settings {
     std::string pkg, rif, pup;      // the three input files
     bool animations = true;         // launcher animations (off: everything static)
     bool minimize_on_play = true;   // minimise the launcher while the game runs
+    bool vsync = false;             // keep vsync above 60 FPS too, where the game would drop it (patches/frame_rates)
     bool check_updates = true;      // look for a newer release, at most every 6 hours
     std::string latest_tag;         // the last answer to that look
     long long last_check = 0;       // when it was asked, seconds since 1970

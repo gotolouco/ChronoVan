@@ -358,6 +358,7 @@ bool Settings::load() {
         else if (key == "pup") pup = value;
         else if (key == "animations") animations = value != "0";
         else if (key == "minimize_on_play") minimize_on_play = value != "0";
+        else if (key == "vsync") vsync = value != "0";
         else if (key == "check_updates") check_updates = value != "0";
         else if (key == "latest_tag") latest_tag = value;
         else if (key == "last_check") last_check = std::strtoll(value.c_str(), nullptr, 10);
@@ -369,7 +370,7 @@ bool Settings::save() const {
     std::string f = settings_file();
     if (f.empty()) return false;
     std::string text = "pkg=" + pkg + "\nrif=" + rif + "\npup=" + pup + "\nanimations=" + (animations ? "1" : "0") +
-                       "\nminimize_on_play=" + (minimize_on_play ? "1" : "0") + "\ncheck_updates=" + (check_updates ? "1" : "0") +
+                       "\nminimize_on_play=" + (minimize_on_play ? "1" : "0") + "\nvsync=" + (vsync ? "1" : "0") + "\ncheck_updates=" + (check_updates ? "1" : "0") +
                        "\nlatest_tag=" + latest_tag + "\nlast_check=" + std::to_string(last_check) + "\n";
     return SDL_SaveFile(f.c_str(), text.data(), text.size());
 }
