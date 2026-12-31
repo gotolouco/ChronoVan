@@ -8,7 +8,13 @@
     "bugmark_f11",
     "diag_effects",
     "gxm_instancing",
-    "input_map"
+    "input_map",
+    "frame_rates",
+    "win32_sleep",
+    "mouse_aim",
+    "ldst_copy",
+    "cpu_sampler",
+    "prompt_glyphs"
   ],
   "rules": [
     {
@@ -33,6 +39,18 @@
       "onlyOn": "wine"
     },
     {
+      "patch": "mouse_aim",
+      "requires": [
+        "frame_rates"
+      ]
+    },
+    {
+      "patch": "prompt_glyphs",
+      "requires": [
+        "input_map"
+      ]
+    },
+    {
       "patch": "input_map",
       "requires": [
         "shadow_build"
@@ -48,29 +66,54 @@
     "diag_effects": "diag_effects/diag_effects.patch",
     "vm_chunk_commit": "vm_chunk_commit/win32_chunk_commit.patch",
     "gxm_instancing": "gxm_instancing/gxm_instancing.diff",
-    "input_map": "input_map/input_map.patch"
+    "input_map": "input_map/input_map.patch",
+    "frame_rates": "frame_rates/frame_rates.patch",
+    "win32_sleep": "win32_sleep/win32_sleep.patch",
+    "mouse_aim": "mouse_aim/mouse_aim.patch",
+    "ldst_copy": "ldst_copy/ldst_copy.patch",
+    "cpu_sampler": "cpu_sampler/cpu_sampler.patch",
+    "prompt_glyphs": "prompt_glyphs/prompt_glyphs.patch"
   },
   "sets": {
     "f32m": [
       "f32m",
-      "gxm_instancing"
+      "gxm_instancing",
+      "frame_rates",
+      "win32_sleep",
+      "mouse_aim",
+      "ldst_copy"
     ],
     "hotkey": [
       "f32m",
       "touch_hotkey",
-      "gxm_instancing"
+      "gxm_instancing",
+      "frame_rates",
+      "win32_sleep",
+      "mouse_aim",
+      "ldst_copy"
     ],
     "shadow": [
       "shadow_build",
       "gxm_instancing",
-      "input_map"
+      "input_map",
+      "frame_rates",
+      "win32_sleep",
+      "mouse_aim",
+      "ldst_copy",
+      "prompt_glyphs"
     ],
     "diag": [
       "shadow_build",
       "bugmark_f11",
       "diag_effects",
       "gxm_instancing",
-      "input_map"
+      "input_map",
+      "frame_rates",
+      "win32_sleep",
+      "mouse_aim",
+      "ldst_copy",
+      "cpu_sampler",
+      "prompt_glyphs"
     ]
   }
 }

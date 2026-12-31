@@ -100,6 +100,7 @@ struct Profile {
     Family family = Family::Generic;
     std::string v[kActions];
     std::string mouse[kMouseButtons];   // the keyboard's only
+    std::string kept;        // the lines the launcher does not know, comments too: written back as they were, at the end
     bool exists = false;     // a file is on disk
     bool dirty = false;
     bool failed = false;     // the last write failed (said once)
@@ -126,7 +127,8 @@ std::string g_prev_map, g_prev_cfg;
 // triggers being pulled (pad, axis): one pull is one press, however many axis events it sends
 std::set<std::pair<SDL_JoystickID, int>> g_pulled;
 std::string g_game_ini, g_shared_ini;
-const char *const kOptions[] = {"input_mode", "mouse_look", "raw_look", "mouse_sens", "mouse_invert", "shoulder_buttons"};
+const char *const kOptions[] = {"input_mode", "mouse_look", "raw_look", "mouse_sens", "mouse_invert", "shoulder_buttons",
+                                "frame_rate", "game_language", "prompt_style"};
 std::map<std::string, std::string> g_options;   // what the two files said at the last read
 bool (*g_game_open)() = nullptr;
 std::vector<std::string> g_backups;
@@ -245,8 +247,31 @@ std::string ini_set(const std::string &text, const char *key, const std::string 
     return out + key + " = " + value + eol;
 }
 
+// text without the lines that name key
+std::string ini_drop(const std::string &text, const char *key) {
+    std::string out;
+    for (size_t pos = 0; pos < text.size();) {
+        size_t end = text.find('\n', pos);
+        end = end == std::string::npos ? text.size() : end + 1;
+        const std::string line = text.substr(pos, end - pos), bare = trim(line);
+        const size_t eq = bare.find('=');
+        if (eq == std::string::npos || bare[0] == '#' || bare[0] == ';' || trim(bare.substr(0, eq)) != key) out += line;
+        pos = end;
+    }
+    return out;
+}
+
+// this game's own choices: written to its own file, where the game's F10 menu keeps them, never to the one every game reads
+bool own_option(const std::string &key) { return key == "frame_rate" || key == "game_language" || key == "prompt_style"; }
+
 bool valid_option(const std::string &key, const std::string &v) {
+    if (key == "frame_rate") {
+        for (int fps : kFrameRates) if (v == std::to_string(fps)) return true;
+        return false;
+    }
+    if (key == "game_language") return !v.empty() && v.size() < 32 && v.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == std::string::npos;
     if (key == "input_mode") return v == "auto" || v == "pad" || v == "kbm";
+    if (key == "prompt_style") return v == "auto" || v == "pad" || v == "keyboard";
     if (key == "mouse_look" || key == "raw_look" || key == "mouse_invert") return v == "0" || v == "1";
     if (key == "shoulder_buttons") return v == "triggers" || v == "bumpers";
     if (key != "mouse_sens" || v.empty()) return false;
@@ -310,27 +335,31 @@ void to_preset(Profile &p) {
 // ---------------------------------------------------------------------------------------------------------------------
 // the file format (docs/INPUT_MAP.md)
 
+const char *const kOwnComments[] = {"# ChronoVan input profile, version 1", "# Written by the ChronoVan launcher; the game reads it through RECOMP_INPUT_MAP (docs/INPUT_MAP.md).",
+                                    "# kbscan_<action> = <key>: the action is on the left of '=', the key on the right.",
+                                    "# mousebind_<button> = <action or none>: the other way round, the mouse button is on the left."};
+
 std::string serialize(const Profile &p) {
-    std::string t = "# ChronoVan input profile, version 1\n"
-                    "# Written by the ChronoVan launcher; the game reads it through RECOMP_INPUT_MAP (docs/INPUT_MAP.md).\n";
+    std::string t = std::string(kOwnComments[0]) + "\n" + kOwnComments[1] + "\n";
     if (p.kind == Kind::Pad) t += "name = " + p.name + "\nfamily = " + kFamilyKey[(int)p.family] + "\n";
     if (p.custom) t += "shoulders = custom\n";
-    if (p.kind == Kind::Keyboard) t += "# kbscan_<action> = <key>: the action is on the left of '=', the key on the right.\n";
+    if (p.kind == Kind::Keyboard) t += std::string(kOwnComments[2]) + "\n";
     for (int i = 0; i < kActions; ++i) {
         if (p.kind != Kind::Keyboard && !p.custom && g_f10 != F10_UNSET && shoulder_slot(i) >= 0) continue;   // F10 decides
         t += key_prefix(p.kind) + acts(p.kind)[i].id + " = " + p.v[i] + "\n";
     }
     if (p.kind == Kind::Keyboard) {
-        t += "# mousebind_<button> = <action or none>: the other way round, the mouse button is on the left.\n";
+        t += std::string(kOwnComments[3]) + "\n";
         for (int i = 0; i < kMouseButtons; ++i) t += std::string(kMouseKey[i]) + " = " + p.mouse[i] + "\n";
     }
-    return t;
+    return t + p.kept;
 }
 
-// false: damaged, why says where. Actions the file does not name keep the preset. Unknown keys are ignored. A line with a key or
+// false: damaged, why says where. Actions the file does not name keep the preset. Unknown keys and comments go to p.kept. A line with a key or
 // button that cannot be used costs only its own action, which takes the preset; why then says which.
 bool parse(const std::string &text, Profile &p, std::string &why) {
     to_preset(p);
+    p.kept.clear();
     why.clear();
     std::vector<int> dropped;
     int line_no = 0;
@@ -341,7 +370,13 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
         const std::string line = trim(text.substr(pos, end - pos));
         pos = end + 1;
         ++line_no;
-        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        if (line.empty()) continue;
+        if (line[0] == '#' || line[0] == ';') {
+            bool own = false;
+            for (const char *c : kOwnComments) own = own || line == c;
+            if (!own) p.kept += line + "\n";
+            continue;
+        }
         const size_t eq = line.find('=');
         if (eq == std::string::npos) { why = "line " + std::to_string(line_no) + " is not key = value"; return false; }
         const std::string key = trim(line.substr(0, eq)), val = trim(line.substr(eq + 1));
@@ -351,6 +386,7 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
             for (int f = 0; f < 5; ++f) if (val == kFamilyKey[f]) p.family = (Family)f;
             continue;
         }
+        bool known = false;
         if (p.kind == Kind::Keyboard && key.compare(0, 10, "mousebind_") == 0) {
             for (int i = 0; i < kMouseButtons; ++i) {
                 if (key != kMouseKey[i]) continue;
@@ -358,13 +394,16 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
                 for (char &ch : v) ch = (char)SDL_tolower((unsigned char)ch);   // the game reads either case
                 if (valid_mouse_value(v)) p.mouse[i] = v;
                 else why += (why.empty() ? "" : "; ") + ("line " + std::to_string(line_no) + ": " + key + " = " + val + " is not a button action");
+                known = true;
             }
+            if (!known) p.kept += line + "\n";
             continue;
         }
         const std::string pre = key_prefix(p.kind);
-        if (key.compare(0, pre.size(), pre) != 0) continue;
+        if (key.compare(0, pre.size(), pre) != 0) { p.kept += line + "\n"; continue; }
         for (int i = 0; i < kActions; ++i) {
             if (key.substr(pre.size()) != acts(p.kind)[i].id) continue;
+            known = true;
             if (!(p.kind == Kind::Keyboard ? valid_key_value(val) : valid_pad_value(val))) {
                 why += (why.empty() ? "" : "; ") + ("line " + std::to_string(line_no) + ": " + key + " = " + val + " is not a usable " +
                                                     (p.kind == Kind::Keyboard ? "key" : "button"));
@@ -373,6 +412,7 @@ bool parse(const std::string &text, Profile &p, std::string &why) {
             }
             p.v[i] = val;
         }
+        if (!known) p.kept += line + "\n";
     }
     // no mark, but L, R, L2 or R2 differ from the preset: a profile changed before the mark existed
     if (p.kind != Kind::Keyboard)
@@ -440,6 +480,7 @@ void load_or_create(Profile &p) {
     }
     to_preset(p);
     follow(p);
+    p.kept.clear();
     p.name = name;
     SDL_RenamePath(path.c_str(), (path + ".bad").c_str());
     say("input: " + file_of(p.id) + " is damaged (" + why + "): the standard layout is used, the old file is kept as " + file_of(p.id) + ".bad");
@@ -641,12 +682,12 @@ std::string option(const char *key) {
     return it == g_options.end() ? std::string() : it->second;
 }
 
-bool set_option(const char *key, const std::string &value, std::string &why) {
+// sets one option, or with no value takes these options out of both files: the game's standard one applies again
+static bool write_options(const std::vector<const char *> &keys, const std::string *value, std::string &why) {
     why.clear();
-    if (!valid_option(key, value)) { why = std::string(key) + " = " + value + " is not one of the launcher's settings"; return false; }
     if (g_game_open && g_game_open()) {
         g_f10_next = 0;   // and show what the files hold now
-        why = "The game just started, so the value was not saved.";
+        why = "The game just started, so nothing was changed.";
         return false;
     }
     if (g_shared_ini.empty()) { why = "No settings folder was found."; return false; }
@@ -662,12 +703,20 @@ bool set_option(const char *key, const std::string &value, std::string &why) {
         return false;
     }
     // A key is changed in every file that already names it (the game's own wins) and is never added to a second file; one that
-    // neither names goes to the shared file. Nothing is copied from one file to the other.
-    const bool in_game = ini_value(game, key, old), in_shared = ini_value(shared, key, old);
+    // neither names goes to the shared file, or to the game's when it is an own_option. Nothing is copied from one file to the other.
     std::vector<std::pair<std::string, std::string>> writes;
-    if (!in_game || in_shared) writes.push_back({g_shared_ini, ini_set(shared, key, value)});
-    if (in_game) writes.push_back({g_game_ini, ini_set(game, key, value)});
-    if (!has_shared) SDL_CreateDirectory(g_shared_ini.substr(0, g_shared_ini.find_last_of("/\\")).c_str());
+    if (value) {
+        const char *key = keys[0];
+        const bool in_game = ini_value(game, key, old), in_shared = ini_value(shared, key, old), own_key = own_option(key);
+        if (in_shared || (!in_game && !own_key)) writes.push_back({g_shared_ini, ini_set(shared, key, *value)});
+        if (in_game || own_key) writes.push_back({g_game_ini, ini_set(game, key, *value)});
+    } else {
+        std::string s = shared, g = game;
+        for (const char *key : keys) { s = ini_drop(s, key); g = ini_drop(g, key); }
+        if (s != shared) writes.push_back({g_shared_ini, s});
+        if (g != game) writes.push_back({g_game_ini, g});
+    }
+    if (value && !has_shared) SDL_CreateDirectory(g_shared_ini.substr(0, g_shared_ini.find_last_of("/\\")).c_str());
     // before the first change to a file that was there, a copy of it: never written over, and without it no change
     for (const auto &w : writes) {
         const bool own = w.first == g_game_ini;
@@ -682,6 +731,11 @@ bool set_option(const char *key, const std::string &value, std::string &why) {
         if (ok && !replace_file(w.first, w.second)) { why = "Could not write " + w.first + ": " + SDL_GetError(); ok = false; }
     refresh_f10();
     return ok;
+}
+
+bool set_option(const char *key, const std::string &value, std::string &why) {
+    if (!valid_option(key, value)) { why = std::string(key) + " = " + value + " is not one of the launcher's settings"; return false; }
+    return write_options({key}, &value, why);
 }
 
 void init(void (*log)(const std::string &line)) {
@@ -934,27 +988,35 @@ bool begin_wizard(const std::string &id) {
 bool wizard_active() { return g_wiz.active; }
 const std::string &wizard_text() { return g_wiz.text; }
 
-void reset(const std::string &id) {
-    Profile *p = by_id(id);
-    if (!p) return;
+static void reset_bindings(Profile &p) {
     cancel();
-    to_preset(*p);
-    follow(*p);
-    if (p->kind == Kind::Pad && p->family == Family::Generic) {   // back to not set up: the file goes, the default profile takes over
-        if (p->exists && !g_dir.empty()) SDL_RemovePath((g_dir + file_of(p->id)).c_str());
-        p->exists = false;
-        p->dirty = false;
+    to_preset(p);
+    follow(p);
+    if (p.kind == Kind::Pad && p.family == Family::Generic) {   // back to not set up: the file goes, the default profile takes over
+        if (p.exists && !g_dir.empty()) SDL_RemovePath((g_dir + file_of(p.id)).c_str());
+        p.exists = false;
+        p.dirty = false;
     } else {
-        p->dirty = true;
-        p->dirty_at = SDL_GetTicks();
+        p.dirty = true;
+        p.dirty_at = SDL_GetTicks();
     }
-    say("input: " + p->name + " is back to the standard layout");
+    say("input: " + p.name + " is back to the standard layout");
 }
 
-void reset_all() {
-    std::vector<std::string> ids;
-    for (const auto &kv : g_profiles) ids.push_back(kv.first);
-    for (const std::string &id : ids) reset(id);
+bool reset(const std::string &id, std::string &why) {
+    Profile *p = by_id(id);
+    if (!p) return true;
+    // F10's options of this page first: they can be refused (the game is open), and then nothing is reset
+    const bool ok = p->kind == Kind::Keyboard ? write_options({"input_mode", "mouse_look", "raw_look", "mouse_sens", "mouse_invert"}, nullptr, why)
+                                              : write_options({"shoulder_buttons"}, nullptr, why);
+    if (ok) reset_bindings(*p);
+    return ok;
+}
+
+bool reset_all(std::string &why) {
+    if (!write_options({"input_mode", "mouse_look", "raw_look", "mouse_sens", "mouse_invert", "shoulder_buttons"}, nullptr, why)) return false;
+    for (auto &kv : g_profiles) reset_bindings(kv.second);
+    return true;
 }
 
 void set_game_env() {
@@ -996,6 +1058,9 @@ int selftest(std::string &report) {
         check(!parse("padbind_cross = south\npadbind_circle = south\n", p, why), "one input on two actions is damage");
         check(!parse("garbage\n", p, why), "a line without = is damage");
         check(parse("# c\nfoo = bar\npadbind_cross = north\npadbind_triangle = south\n", p, why) && p.v[0] == "north" && p.v[1] == "east", "unknown keys are ignored, missing actions keep the preset");
+        check(p.kept == "# c\nfoo = bar\n" && serialize(p).find("\n# c\nfoo = bar\n") != std::string::npos, "comments and unknown keys are written back");
+        const std::string once = serialize(p);
+        check(parse(once, p, why) && serialize(p) == once, "and are not added again at the next reading");
         Profile k; k.kind = Kind::Keyboard;
         check(parse("kbscan_cross = F10\nkbscan_circle = V\n", k, why) && !why.empty() && k.v[4] == "Space" && k.v[5] == "V",
               "a host key in keyboard.ini costs only its own action");
@@ -1028,8 +1093,10 @@ int selftest(std::string &report) {
         set_mouse(2, "circle");
         set_mouse(0, "select");
         check(mouse_value(2) == "circle" && mouse_value(0) == "r" && g_profiles["keyboard"].dirty, "choosing changes that button; a fixed action is ignored");
-        reset("keyboard");
+        g_profiles["keyboard"].kept = "# mine\nkbscan_new = K\n";
+        reset_bindings(g_profiles["keyboard"]);
         check(mouse_value(2) == "none" && mouse_value(0) == "r", "reset goes back to the preset, not to none");
+        check(serialize(g_profiles["keyboard"]).find("# mine\nkbscan_new = K\n") != std::string::npos, "reset keeps the lines the launcher does not know");
         g_profiles.swap(kept);
     }
     {   // conflict: swap and replace
@@ -1230,11 +1297,43 @@ int selftest(std::string &report) {
         check(set_option("raw_look", "1", why) && text(game) == own + "raw_look = 1\r\n" && text(shared) == "raw_look = 1\n" &&
               set_option("raw_look", "0", why) && text(game) == own + "raw_look = 0\r\n" && text(shared) == "raw_look = 0\n",
               "a key both have is changed in both");
+        put(shared, "mouse_look = 0\n");
+        check(set_option("frame_rate", "144", why) && set_option("frame_rate", "0", why) && set_option("game_language", "portuguese_br", why) &&
+              text(game) == own + "raw_look = 0\r\nframe_rate = 0\r\ngame_language = portuguese_br\r\n" && text(shared) == "mouse_look = 0\n",
+              "the frame rate and the language go to the game's own file");
+        check(option("frame_rate") == "0" && option("game_language") == "portuguese_br" &&
+              !set_option("frame_rate", "61", why) && !set_option("frame_rate", "", why) && !set_option("game_language", "../x", why) && !set_option("game_language", "", why),
+              "only the frame rates on the list, and only a language's name");
+        check(set_option("prompt_style", "keyboard", why) && option("prompt_style") == "keyboard" && text(shared) == "mouse_look = 0\n" && !set_option("prompt_style", "kbm", why),
+              "the button prompts go to the game's own file, and only the three styles");
+        put(game, own + "raw_look = 0\r\n");
         put(shared, "raw_look = 1\n");
         check((load_options(), option("raw_look") == "0") && option("mouse_sens").empty(), "the game's own value is shown");
         g_f10 = F10_UNSET;
         check(set_option("shoulder_buttons", "triggers", why) && g_f10 == F10_TRIGGERS && option("shoulder_buttons") == "triggers",
               "L and R follow at once");
+        {   // Reset: the options' lines go from both files, the others stay; refused with the game open
+            std::map<std::string, Profile> kept;
+            kept.swap(g_profiles);
+            Profile k, d;
+            k.kind = Kind::Keyboard; k.id = "keyboard"; to_preset(k);
+            d.kind = Kind::Default; d.id = "default"; to_preset(d); follow(d);
+            g_profiles["keyboard"] = k; g_profiles["default"] = d;
+            put(shared, "fov = 1\nmouse_sens = 2.0\nshoulder_buttons = triggers\n");
+            put(game, own + "mouse_sens = 3.0\r\n");
+            load_options(); g_f10 = read_f10(); follow(g_profiles["default"]);
+            g_game_open = [] { return true; };
+            check(!reset("default", why) && !why.empty() && text(shared).find("shoulder_buttons") != std::string::npos, "no reset while the game is open");
+            g_game_open = nullptr;
+            check(g_profiles["default"].v[4] == "lefttrigger" && reset("default", why) && g_f10 == F10_UNSET && g_profiles["default"].v[4] == "leftshoulder" &&
+                  text(shared) == "fov = 1\nmouse_sens = 2.0\n", "a controller's reset clears L and R, and they are the bumpers again");
+            check(reset("keyboard", why) && text(shared) == "fov = 1\n" && text(game) == own && option("mouse_sens").empty(), "the keyboard's clears the mouse options in both files");
+            check(reset_all(why) && text(shared) == "fov = 1\n", "nothing to clear: the files stay as they are");
+            g_profiles.swap(kept);
+            put(game, own + "raw_look = 0\r\n");
+            put(shared, "raw_look = 1\nshoulder_buttons = triggers\n");
+            load_options(); g_f10 = read_f10();
+        }
         const std::string before = text(shared), before_game = text(game);
         g_game_open = [] { return true; };
         check(!set_option("mouse_look", "1", why) && why.find("The game just started") == 0 && text(shared) == before && text(game) == before_game,

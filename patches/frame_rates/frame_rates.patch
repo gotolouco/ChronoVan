@@ -1,0 +1,258 @@
+diff --git a/runtime/core/hooks.c b/runtime/core/hooks.c
+index 4ba5946..61fe35b 100644
+--- a/runtime/core/hooks.c
++++ b/runtime/core/hooks.c
+@@ -73,6 +73,32 @@ void recomp_ihook_frames30(Cpu *c, int reg) {
+ 	c->r[reg] *= 2;
+ }
+ 
++/* a game that measures its frames in vblanks (the "frame_rates" option, display.c): IHOOKS="addr:free_dt" on the instruction
++ * that leaves the frame's time, seconds, in s0; "addr:free_max" on the one that loads the frame rate its frame time is
++ * clamped to. At 30 fps, the game's own rate, neither changes anything */
++int display_free_rate(void); float display_free_dt(void);
++void recomp_ihook_free_dt(Cpu *c, int reg) { (void)reg; float dt = display_free_dt(); if (dt > 0) c->vfp.f[0] = dt; }
++void recomp_ihook_free_max(Cpu *c, int reg) { if (reg >= 0 && reg <= 14 && display_free_rate() != 30) c->r[reg] = 1000; }
++/* its smoothing (HOOKS="fn:damp_..." and IHOOKS="addr:damp_out_..." on the table's load): what is kept of a distance each
++ * frame, k a 60th of a second, comes from a table of k^n for n = 1..6 whole 60ths. A shorter frame counted as one, so
++ * cameras and turns settled two to four times as fast at 120-240 fps. The power itself instead, for the frame's own time. A
++ * k over 0.9975 skips the table and is kept whole every frame: every 30th of a second on the console, so that is its unit */
++static __thread float damp_kept; static __thread int damp_on;
++static void damp_in(Cpu *c, int k, int dt, int moved) {   /* s registers; moved: the function is given 1 - k */
++	float v = moved ? 1 - c->vfp.f[k] : c->vfp.f[k], t = c->vfp.f[dt];
++	damp_on = display_free_rate() != 30 && t > 0 && v > 0 && v < 1;
++	if (!damp_on) return;
++	if (v > 0.9975f) { v = powf(v, t * 30); c->vfp.f[k] = moved ? 1 - v : v; }
++	else damp_kept = powf(v, t * 60);
++}
++void recomp_hook_damp_k0(Cpu *c) { damp_in(c, 0, 1, 0); }
++void recomp_hook_damp_m0(Cpu *c) { damp_in(c, 0, 1, 1); }
++void recomp_hook_damp_m2(Cpu *c) { damp_in(c, 2, 3, 1); }
++void recomp_hook_damp_k2(Cpu *c) { damp_in(c, 2, 3, 0); }
++void recomp_ihook_damp_out_s0(Cpu *c, int reg) { (void)reg; if (damp_on) c->vfp.f[0] = damp_kept; }
++void recomp_ihook_damp_out_s1(Cpu *c, int reg) { (void)reg; if (damp_on) c->vfp.f[1] = damp_kept; }
++void recomp_ihook_damp_out_s2(Cpu *c, int reg) { (void)reg; if (damp_on) c->vfp.f[2] = damp_kept; }
++
+ /* a register holding the native aspect, 960/544 (0x3fe1e1e2, built by a movw/movt): widened by aspect_widen(), for a
+  * pack's IHOOKS right after the movt (Uncharted's ten sites, Unit 13's camera update, Killzone's aspect getter) */
+ void widen_aspect_reg(Cpu *c, int reg) {   /* a register holding the 960/544 constant: widened by aspect_widen() */
+diff --git a/runtime/core/settings.h b/runtime/core/settings.h
+index 87a1fb5..4f2bec1 100644
+--- a/runtime/core/settings.h
++++ b/runtime/core/settings.h
+@@ -55,7 +55,8 @@
+  *                             camera update, Uncharted's render camera; culling included; RECOMP_FOV wins; read live, so the
+  *                             menu's slider applies at once)
+  *   frame_rate    display.c   30 | 60                   60: the swap interval capped at one vblank
+- *                             (experimental; RECOMP_FRAME_RATE wins; read every frame)
++ *                             (experimental; RECOMP_FRAME_RATE wins; read every frame). In a game whose pack offers
++ *                             frame_rates: the frames a second, any number from 30 (the default, its own), 0 no limit
+  *   touch_cursor_speed  window.c  a multiplier, 1.0 default   the bumper touch cursor's speed (either stick)
+  *   gyro          motion.c    0 | 1 (default 1)         a DS4/DualSense gyro as the Vita's motion sensor
+  *   gyro_pose     motion.c    upright | flat            which Vita pose a pad held level stands for
+diff --git a/runtime/gfx/display.c b/runtime/gfx/display.c
+index 0b73988..96c97c2 100644
+--- a/runtime/gfx/display.c
++++ b/runtime/gfx/display.c
+@@ -141,6 +141,9 @@ static uint64_t frame_edges = 2;   /* the edges between the last two SetFrameBuf
+ uint64_t display_frames(void) { return frames; }   /* presented frames so far (main.c's RECOMP_LOG_FROM_FRAME) */
+ static uint64_t vb_now(void); static uint64_t vb_setbuf;   /* below: the vblank grid */
+ static void vb_sleep_to_edge(uint64_t edge);   /* (below) */
++static int free_rate(void);                          /* (below: the frame rate a pack with frame_rates plays at) */
++static int rate_now;                                /* (below: free_rate, as of the last frame) */
++static __thread int flip_unpaced;                    /* this thread set a frame buffer and has not waited for its slot yet (flip_pace) */
+ static uint32_t swap_seen;      /* the largest swap interval a SetFrameBuf wait asked for since the last SetFrameBuf: how long that frame stays up */
+ static uint64_t present_edge;   /* the edge the last frame went to the window at (h_set_frame_buf) */
+ /* SceDisplayFrameBuf: size, base, pitch, pixel format, width, height */
+@@ -199,7 +202,9 @@ static void h_set_frame_buf(Cpu *c) {
+ 	 * (headless runs and the gate pace as before); RECOMP_PRESENT_AT_VBLANK=0|1 overrides. */
+ 	{ static int at_vb = -1; if (at_vb < 0) { extern int window_active(void); const char *e = getenv("RECOMP_PRESENT_AT_VBLANK"); at_vb = e && *e ? atoi(e) != 0 : window_active(); }
+ 	  uint32_t hold = swap_seen ? swap_seen : 1; swap_seen = 0;
+-	  if (at_vb) { uint64_t edge = vb_setbuf + 1; if (present_edge && present_edge + hold > edge) edge = present_edge + hold; vb_sleep_to_edge(edge); present_edge = edge; }
++	  int rate = free_rate(); flip_unpaced = 1; __atomic_store_n(&rate_now, rate, __ATOMIC_RELAXED);
++	  if (rate != 30) present_edge = 0;   /* (flip_pace spaces these frames, off the 60 Hz grid) */
++	  else if (at_vb) { uint64_t edge = vb_setbuf + 1; if (present_edge && present_edge + hold > edge) edge = present_edge + hold; vb_sleep_to_edge(edge); present_edge = edge; }
+ 	  static int ptrace = -1; if (ptrace < 0) ptrace = getenv("RECOMP_PRESENT_TRACE") != 0;   /* RECOMP_PRESENT_TRACE=1: each present's distance from the one before (the cadence the window gets) */
+ 	  static uint64_t plast; uint64_t pnow = raw_us(); if (ptrace && plast) fprintf(stderr, "    present: +%.1f ms (set +%.1f ms)\n", (pnow - plast) / 1e3, hitch_dur / 1e3); plast = pnow; }
+ 	int b = sched_block_begin();   /* presenting is the display hardware's work: no run slot meanwhile (RECOMP_SCHED) */
+@@ -295,8 +300,11 @@ static void vb_wait_until(uint64_t target, uint32_t count) {
+  * (Multi(2) after SetFrameBuf) took three or four edges a frame: 50-68 ms. sceDisplayWaitSetFrameBuf
+  * / Multi(n): n edges after the one the last SetFrameBuf lands on. */
+ static void h_wait_vblank(Cpu *c) { vb_wait_until(vb_now() + 1, 1); RET(0); }
++static void flip_pace(int fps);   /* (below) */
+ static void h_wait_vblank_multi(Cpu *c) {
+ 	uint32_t n = A0 ? A0 : 1; if (n > 8) n = 8;
++	int flip = flip_unpaced; flip_unpaced = 0;
++	if (flip && n > 1) { int fps = free_rate(); if (fps != 30) { flip_pace(fps); RET(0); return; } }   /* a 30 fps flip callback: SetFrameBuf, then this */
+ 	uint64_t now = vb_now(), base = vb_last_target && vb_last_target + n > now ? vb_last_target : now;
+ 	if (getenv("RECOMP_VBLANK_TRACE")) { static int k; if (k++ < 40) fprintf(stderr, "    vblank wait multi(%u): last %llu now %llu\n", n, (unsigned long long)vb_last_target, (unsigned long long)now); }
+ 	vb_wait_until(base + n, n); RET(0);
+@@ -322,18 +330,20 @@ static void vb_wait_setbuf(uint64_t target, uint32_t count) {
+  * menu's choice applies at once. */
+ static int forced_rate = -1;   /* display_force_frame_rate: a capture's switch (verify.c's F6), over everything else */
+ void display_force_frame_rate(int fr) { forced_rate = fr; }
++static int frame_rate_env(void) { static int env = -2; if (env == -2) { const char *e = getenv("RECOMP_FRAME_RATE"); env = e && *e ? atoi(e) : -1; } return env; }
++/* RECOMP_FRAME_RATE_AT="frame:rate,...": the rate from each presented frame on (the last entry at or before the frame
++ * wins) -- a headless run that switches back and forth, as the menu's setting does mid-game. -1: not set */
++static int frame_rate_at(void) {
++	static const char *at = (const char *)-1; if (at == (const char *)-1) at = getenv("RECOMP_FRAME_RATE_AT");
++	if (!at) return -1;
++	int r = 30;
++	for (const char *q = at; *q; ) { unsigned long f = strtoul(q, (char **)&q, 10); int v = 30; if (*q == ':') v = (int)strtol(q + 1, (char **)&q, 10); if (frames >= f) r = v; if (*q == ',') q++; else break; }
++	return r;
++}
+ static int frame_rate_60(void) {
+ 	if (forced_rate >= 0) return forced_rate >= 60;
+-	static int env = -2; static long from = -2;
+-	if (env == -2) { const char *e = getenv("RECOMP_FRAME_RATE"); env = e && *e ? atoi(e) : -1; }
+-	/* RECOMP_FRAME_RATE_AT="frame:rate,...": the rate from each presented frame on (the last entry at or before the frame
+-	 * wins) -- a headless run that switches back and forth, as the menu's setting does mid-game */
+-	static const char *at = (const char *)-1; if (at == (const char *)-1) at = getenv("RECOMP_FRAME_RATE_AT");
+-	if (at) {
+-		int r = 30;
+-		for (const char *q = at; *q; ) { unsigned long f = strtoul(q, (char **)&q, 10); int v = 30; if (*q == ':') v = (int)strtol(q + 1, (char **)&q, 10); if (frames >= f) r = v; if (*q == ',') q++; else break; }
+-		return r >= 60;
+-	}
++	int env = frame_rate_env(), at = frame_rate_at(); static long from = -2;
++	if (at >= 0) return at >= 60;
+ 	/* RECOMP_FRAME_RATE_FROM=n: 60 from presented frame n on (a recorded session plays its frame-keyed
+ 	 * input at 30 into a level, then the measurement runs at 60) */
+ 	if (from == -2) { const char *e = getenv("RECOMP_FRAME_RATE_FROM"); from = e && *e ? atol(e) : -1; }
+@@ -348,6 +358,51 @@ static int frame_rate_60(void) {
+ 	return (env >= 0 ? env : settings_game_option("frame_rate") ? settings_int("frame_rate", 30) : 30) >= 60;
+ }
+ int display_frame_rate_60(void) { return frame_rate_60(); }
++
++/* ---- any frame rate, for a game that measures its own frames (its pack's RECOMP_GAME_OPTIONS says frame_rates): Sly Cooper:
++ * Thieves in Time passes the time of each frame to everything it moves, and is held at 30 by three things only: its flip
++ * callback waits for two vblanks (flip_pace replaces that wait), it counts a frame's time in whole vblanks, and it never
++ * takes a frame for shorter than 1/60 s (its pack's IHOOKS free_dt and free_max, core/hooks.c). The setting "frame_rate"
++ * is then the frames a second, 0 for no limit; 30, the default, is the game's own timing, nothing of this used. Read every
++ * frame, so a change applies at once. RECOMP_FRAME_RATE and RECOMP_FRAME_RATE_AT win, as above */
++enum { FREE_RATE_MAX = 1000 };   /* "no limit" too: a frame under 1 ms is more a rounding error than a step */
++static int free_rate(void) {   /* 30, or 31..FREE_RATE_MAX, or 0 (no limit) */
++	static int on = -1; if (on < 0) on = settings_game_option("frame_rates");
++	if (!on) return 30;
++	int r = frame_rate_at(); if (r < 0) r = frame_rate_env(); if (r < 0) r = settings_int("frame_rate", 30);
++	return r <= 0 ? 0 : r <= 30 ? 30 : r > FREE_RATE_MAX ? FREE_RATE_MAX : r;
++}
++static int rate_now = 30;   /* (h_set_frame_buf: free_rate once a frame, for hooks that ask hundreds of times in one) */
++int display_free_rate(void) { return __atomic_load_n(&rate_now, __ATOMIC_RELAXED); }
++/* holds the flip callback until its frame has been up for 1/fps s. Slots follow each other at that distance; a frame that
++ * misses its own by more than a whole one starts a new row of them, or the next frames would rush to catch up. The fixed
++ * clock (tests) moves by the same time in whole vblanks, the rest carried over; no limit counts as 240 there */
++static void flip_pace(int fps) {
++	static uint64_t due; static double owed;
++	reads_in_row = 0;
++	uint64_t period = 1000000000ull / (uint64_t)(fps ? fps : FREE_RATE_MAX), now = now_us() * 1000;
++	due += period;
++	if (now > due + period || due > now + 2 * period) due = now;
++	if (due > now) vb_sleep_until(due / 1000);
++	if (overlay_paused()) { int b = sched_block_begin(); while (overlay_paused()) usleep(2000); if (b) sched_block_end(); }
++	uint32_t edges = 0;
++	if (clock_fixed()) { owed += 60.0 / (fps ? fps : 240); edges = (uint32_t)(owed + 1e-6); owed -= edges; }
++	vb_last_target = vb_now();
++	vblanks_add(edges);
++}
++/* the time of the frame that ends now, for the game's own frame timer: the time since the last call, whichever thread makes it
++ * (the main loop, or the loading screen's while the main loop loads). Close to the limit's period it is that period, the
++ * difference carried to the next frame: steady steps, and no time lost or made */
++float display_free_dt(void) {
++	static uint64_t last; static double carry;
++	int fps = free_rate();
++	if (fps == 30) { last = 0; return 0; }
++	if (clock_fixed()) return 1.0f / (float)(fps ? fps : 240);
++	uint64_t now = now_us(); double period = fps ? 1.0 / fps : 0, dt = last ? (double)(now - last) / 1e6 + carry : 1.0 / 60;
++	last = now; carry = 0;
++	if (fabs(dt - period) < period / 2) { carry = dt - period; dt = period; }
++	return (float)(dt < 1.0 / FREE_RATE_MAX ? 1.0 / FREE_RATE_MAX : dt);
++}
+ float display_frame_dt(void) { uint64_t e = __atomic_load_n(clock_fixed() ? &frame_edges_g : &frame_edges, __ATOMIC_RELAXED); return (float)(e < 1 ? 1 : e > 2 ? 2 : e) / 60.0f; }   /* 1/60..1/30 s (hooks.c: a game's fixed 1/30 steps at 60 fps) */
+ static uint32_t swap_interval(uint32_t n) { if (!n) n = 1; if (n > 8) n = 8; return n > 1 && frame_rate_60() ? 1 : n; }
+ static void h_wait_setbuf(Cpu *c) { if (!swap_seen) swap_seen = 1; vb_wait_setbuf(vb_setbuf + 1, 1); RET(0); }
+@@ -783,6 +838,7 @@ static __thread uint64_t ctrl_read_edge[4], touch_read_edge[2];
+ static void read_wait(uint64_t *last) {
+ 	static int nowait = -1; if (nowait < 0) nowait = getenv("RECOMP_READ_NOWAIT") != 0;
+ 	if (nowait) return;
++	if (free_rate() != 30) return;   /* a main loop that reads once a frame would be held at 60 here; flip_pace spaces its frames */
+ 	uint64_t now = vb_now();
+ 	if (*last == now) { vb_wait_until(now + 1, 0); now = vb_now(); }   /* count 0: paces the thread, doesn't advance the fixed clock (a polling pad thread made guest time run 8x fast) */
+ 	*last = now;
+diff --git a/runtime/ui/overlay.cpp b/runtime/ui/overlay.cpp
+index 1e59644..810105a 100644
+--- a/runtime/ui/overlay.cpp
++++ b/runtime/ui/overlay.cpp
+@@ -102,6 +102,7 @@ double settings_float(const char *key, double def);
+ void settings_set_int(const char *key, int v);
+ void settings_set_float(const char *key, double v);
+ void settings_set_str(const char *key, const char *v);
++void settings_set_own(const char *key, const char *v);
+ const char *settings_str(const char *key, const char *def, char *buf, int bufsize);
+ void settings_save(void);
+ }
+@@ -258,7 +259,11 @@ static bool game_option(const char *name) {
+ 		if ((p == e || p[-1] == ',' || p[-1] == ' ') && (p[n] == 0 || p[n] == ',' || p[n] == ' ')) return true;
+ 	return false;
+ }
++static const int free_rates[] = {30, 60, 90, 120, 144, 165, 240, 0};   /* (0: no limit) */
++static const char *free_rate_names[] = {"30", "60", "90", "120", "144", "165", "240", "Uncapped"};
++static const int free_rate_count = (int)(sizeof free_rates / sizeof free_rates[0]);
+ static void set_frame_rate(int fr) { P.fr = fr; settings_set_int("frame_rate", fr); settings_save(); }
++static void set_free_rate(int fr) { char b[16]; std::snprintf(b, sizeof b, "%d", fr); P.fr = fr; settings_set_own("frame_rate", b); settings_save(); }   /* (this game's own: another game knows only 30 and 60) */
+ static void set_tcs(float v) { P.tcs = v; settings_set_float("touch_cursor_speed", v); settings_save(); }
+ static void set_gyro(int on) { P.gyro = on != 0; settings_set_int("gyro", P.gyro); settings_save(); }
+ static void set_gyro_pose(int flat) { P.gyro_flat = flat != 0; settings_set_str("gyro_pose", flat ? "flat" : "upright"); settings_save(); }
+@@ -399,8 +404,13 @@ static void page_game(void) {
+ 		ui::row("Frame rate", "60 is experimental: parts of a game timed in fixed 1/30 s steps can run fast.");
+ 		{ static const char *const names[2] = {"30##fr", "60##fr"}; int v = P.fr >= 60; if (ui::segmented(names, 2, &v)) set_frame_rate(v ? 60 : 30); }
+ 	}
++	if (game_option("frame_rates")) {   /* (a game that follows any rate: display.c free_rate) */
++		ui::row("Frame rate", "The most frames a second the game draws. 30 is the original.");
++		int v = 0; for (int i = 0; i < free_rate_count; i++) if (free_rates[i] == P.fr) v = i;
++		if (ui::choice("##frs", free_rate_names, free_rate_count, &v)) set_free_rate(free_rates[v]);
++	}
+ 	{	static const char *labels[1 + game_language_count]; static int keys[1 + game_language_count], n = -1;   /* (the languages the game was checked in) */
+-		if (n < 0) { n = 1; labels[0] = "Automatic (English)"; keys[0] = -1; for (int i = 0; i < game_language_count; i++) if (game_language_allowed(game_languages[i].key)) { labels[n] = game_languages[i].label; keys[n++] = i; } }
++		if (n < 0) { n = 1; labels[0] = "Automatic"; keys[0] = -1; for (int i = 0; i < game_language_count; i++) if (game_language_allowed(game_languages[i].key)) { labels[n] = game_languages[i].label; keys[n++] = i; } }
+ 		if (n > 1) {
+ 			ui::row("Language", "The languages this game has been checked in. Applies the next time the game starts.");
+ 			char cur[32]; settings_str("game_language", "auto", cur, sizeof cur);
+@@ -739,6 +749,10 @@ static void menu_view(void) {
+ 	if (game_option("view_distance")) { ImGui::TextDisabled("View distance"); ImGui::SetNextItemWidth(170); if (ImGui::SliderFloat("##view", &P.view, 1.0f, 3.0f, "%.2fx")) set_view(P.view); }
+ 	if (game_option("scenery_detail")) { ImGui::TextDisabled("Scenery detail"); ImGui::SetNextItemWidth(170); if (ImGui::SliderFloat("##scen", &P.scen, 1.0f, 8.0f, "%.1fx")) set_scen(P.scen); }
+ 	if (game_option("character_detail")) { ImGui::TextDisabled("Character detail"); ImGui::SetNextItemWidth(170); if (ImGui::SliderFloat("##chr", &P.chr, 1.0f, 8.0f, "%.1fx")) set_chr(P.chr); }
++	if (game_option("frame_rates") && ImGui::BeginMenu("Frame rate")) {
++		for (int i = 0; i < free_rate_count; i++) if (ImGui::MenuItem(free_rate_names[i], nullptr, P.fr == free_rates[i])) set_free_rate(free_rates[i]);
++		ImGui::EndMenu();
++	}
+ 	if (game_option("frame_rate") && ImGui::BeginMenu("Frame rate")) {
+ 		if (ImGui::MenuItem("30", nullptr, P.fr < 60)) set_frame_rate(30);
+ 		if (ImGui::MenuItem("60 (experimental)", nullptr, P.fr >= 60)) set_frame_rate(60);
+diff --git a/runtime/ui/window.c b/runtime/ui/window.c
+index 9fd744d..23435d8 100644
+--- a/runtime/ui/window.c
++++ b/runtime/ui/window.c
+@@ -1632,14 +1632,19 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 		{	/* frame generation shows a made frame on a refresh of its own: with mailbox (Vulkan's default, self-paced above) this
+ 			 * loop's timer drifts against the display's refresh and the made frames would land two in one refresh or none.
+ 			 * Vsync while it is on (unless RECOMP_PRESENT_MODE asked for a mode); the start's mode again when it is off */
+-			static int fg_vsync = 0; int want = base_pm != SDL_GPU_PRESENTMODE_VSYNC && fg_wanted();
+-			if (want != fg_vsync) {
++			/* A game over 60 fps (display.c free_rate): vsync's submit holds the one queue until a refresh, so where mailbox is
++			 * missing (AMD on Windows) it presents at once instead, which can tear. RECOMP_PRESENT_MODE keeps its mode */
++			extern int display_free_rate(void); static int pm_now = -1, at_once = -1; if (pm_now < 0) pm_now = base_pm;
++			if (at_once < 0) at_once = !getenv("RECOMP_PRESENT_MODE") && SDL_WindowSupportsGPUPresentMode(gpu, win, SDL_GPU_PRESENTMODE_IMMEDIATE);
++			int rate = display_free_rate(), fg = fg_wanted();
++			int want = fg ? SDL_GPU_PRESENTMODE_VSYNC : base_pm == SDL_GPU_PRESENTMODE_VSYNC && at_once && (!rate || rate > 60) ? SDL_GPU_PRESENTMODE_IMMEDIATE : base_pm;
++			if (want != pm_now) {
+ 				extern void gfx_lock_enter(void), gfx_lock_leave(void);
+ 				gfx_lock_enter();
+-				if (SDL_SetGPUSwapchainParameters(gpu, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, want ? SDL_GPU_PRESENTMODE_VSYNC : base_pm)) { self_paced = !want; fg_vsync = want; }
+-				else fg_vsync = want;   /* (refused: leave it, don't retry every refresh) */
++				if (SDL_SetGPUSwapchainParameters(gpu, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, want)) self_paced = want != SDL_GPU_PRESENTMODE_VSYNC;
++				pm_now = want;   /* (refused: leave it, don't retry every refresh) */
+ 				gfx_lock_leave();
+-				fprintf(stderr, "    window: present mode %s (frame generation %s)\n", self_paced ? "mailbox" : "vsync", want ? "on" : "off");
++				fprintf(stderr, "    window: present mode %s (frame generation %s)\n", !self_paced ? "vsync" : want == SDL_GPU_PRESENTMODE_MAILBOX ? "mailbox" : "immediate", fg ? "on" : "off");
+ 			}
+ 		}
+ 		uint64_t t_blit0 = now_us();

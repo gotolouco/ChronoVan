@@ -49,24 +49,41 @@ py -3.12 -m venv .venv
 Nativ keeps its library in `%LOCALAPPDATA%\ProjectNativ\Nativ\library` (D2). Set `ATIV_DUMP` to that folder when
 running the pipeline by hand.
 
-## 4. Apply the project patches
+## 4. Build
 
-From `tools\nativ` (see [../patches/README.md](../patches/README.md) for what each does):
+One command from the repository root checks the inputs, applies the patches of the set, runs the six stages (firmware, add,
+import, analyze, recompile, build) and puts the result in `out\PCSA00068_shadow`. The launcher runs the same script.
 
 ```powershell
-git apply --ignore-whitespace ..\..\patches\f32m\f32m.diff
-git apply --ignore-whitespace ..\..\patches\touch_hotkey\touch_hotkey.diff
-git apply --ignore-whitespace ..\..\patches\diag\skip_fprog.diff   # optional, diagnostic only
+powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Pkg pkg\<name>.pkg -Rif pkg\<licence file> -Pup firmware\PSVUPDAT.PUP -Set shadow
 ```
 
-The three patches above are the incremental form. `patches\shadow_build\shadow_build.patch` is the same F32M and touch hotkey edits plus the atlas edits (D52) as one cumulative diff: apply it **instead of** `f32m` and `touch_hotkey`, never with them. `patches\bugmark_f11` and `patches\diag_effects` go on top of it, in that order (`diag_effects` already contains `skip_fprog`).
+Add `-WhatIf` to check the inputs and every patch without changing anything. The script puts your own files in `tools\nativ`
+back when it ends. A first build took 28 minutes on the main desktop PC; a rebuild after a patch change, 7 to 11.
 
-`tools\phase2_build_shadow.ps1` does this for the shadow build: it restores the base sources of the five patched files from commit `1707e50`, applies `shadow_build.patch`, builds into `out\PCSA00068_shadow` and puts your working files back afterwards. It needs `git` on the PATH (2.23 or later, for `git restore`).
+If a run stops on a function the analysis missed, see
+[LIMITATIONS.md](LIMITATIONS.md#a-function-the-analysis-missed-exit-code-2).
+
+## 5. The same by hand
+
+Only to look into one step: `tools\build.ps1` does all of this.
+
+### Patches
+
+[`patches/set.json`](../patches/set.json) says which patches make up a set, and in which order; [the patches' README](../patches/README.md)
+says what each one does. For the `shadow` set, from `tools\nativ`:
+
+```powershell
+git apply --ignore-whitespace ..\..\patches\shadow_build\shadow_build.patch
+git apply --ignore-whitespace ..\..\patches\gxm_instancing\gxm_instancing.diff
+git apply --ignore-whitespace ..\..\patches\input_map\input_map.patch
+git apply --ignore-whitespace ..\..\patches\frame_rates\frame_rates.patch
+```
 
 `--ignore-whitespace` covers CRLF checkouts. Check with `git apply --check` first. Do **not** apply
 `patches\vm_chunk_commit` on Windows; it is only for a low-memory Linux VM under Wine.
 
-## 5. Import, analyse, recompile, build
+### Import, analyse, recompile, build
 
 From `tools\nativ`, with `$py = '.\.venv\Scripts\python.exe'` and `$vr = '.\pipeline\vitarecomp.py'`:
 
@@ -75,30 +92,17 @@ $env:ATIV_DUMP = "$env:LOCALAPPDATA\ProjectNativ\Nativ\library"
 & $py $vr firmware ..\..\firmware\PSVUPDAT.PUP
 & $py $vr add (Get-ChildItem ..\..\pkg\*.pkg)[0].FullName --license ..\..\pkg\<licence file> --no-build
 & $py $vr import  PCSA00068
-& $py $vr analyze PCSA00068
 ```
 
-PCSA00068 has no official pack; `import` generates an experimental one in `<library>\packs\PCSA00068\pack.toml`.
-Add `libsmart` to its `MODULES` line so the 13 AR imports resolve to the recompiled module:
-
-```toml
-MODULES = "libc libgxm_es4 libgpu_es4 libfios2 libsmart"
-```
-
-Write the file as **UTF-8 without BOM** (Windows PowerShell 5.1's `Set-Content -Encoding UTF8` adds a BOM and breaks
-`packconf.py`, D17). The project scripts keep a `pack.toml.bak` and do this for you. Then:
+PCSA00068 has no official pack: `import` makes an experimental one in `<library>\packs\PCSA00068\pack.toml`. Copy
+`overrides\PCSA00068\pack.toml` over it: it adds `libsmart` (13 AR imports), the languages, the missed function and the hooks that
+`frame_rates` needs. Then:
 
 ```powershell
 & $py $vr analyze   PCSA00068
 & $py $vr recompile PCSA00068
 & $py $vr build     PCSA00068
 ```
-
-Typical times on the dev PC: analyze ≈ 2 min, recompile + build ≈ 20–25 min (full), a runtime-only rebuild after a
-patch ≈ 1–2 min (incremental).
-
-If a run stops on a function the analysis missed, the runtime writes it to `<library>\analysis\seeds.txt`; rerun
-analyze, recompile and build (`tools\phase2_reseed.ps1` does exactly that, D20).
 
 ## 6. Keep builds side by side
 
@@ -123,8 +127,9 @@ powershell -ExecutionPolicy Bypass -File tools\phase2_play_manual.ps1 -WithSave
 ```
 
 Options: `-WithSave` seeds an empty save folder with `out\saves\autosave1`, `-NoRecord` disables input recording,
-`-ShotEvery N` sets the screenshot interval (0 = off). The script copies `out\PCSA00068_hotkey` into the library and
-runs `vitarecomp run PCSA00068`. `-NoRecord -ShotEvery 0` runs it with no capture helpers (what the launcher's Play does).
+`-ShotEvery N` sets the screenshot interval (0 = off). The script copies the build marked `play` in
+`builds.json` (`out\PCSA00068_shadow`; `-Build <name>` picks another) into the library and runs `vitarecomp run PCSA00068`.
+`-NoRecord -ShotEvery 0` runs it with no capture helpers (what the launcher's Play does).
 
 Do not play while `tools\runner.ps1` is running a job: only one `game_host.exe` at a time.
 

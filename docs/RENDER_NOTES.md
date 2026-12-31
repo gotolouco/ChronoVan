@@ -1,6 +1,6 @@
 # ChronoVan — Render Notes
 
-Technical summary of the GXM path for PCSA00068 and the open lighting / shadow work. Source of truth:
+Technical summary of the GXM path for PCSA00068 and the lighting / shadow work. Source of truth:
 DECISIONS.md D22–D41 and the logs they cite.
 
 ## Pipeline in brief
@@ -42,7 +42,11 @@ The true meaning of the "M" stays an inference.
 - **Conclusion:** it is a depth-tested **light glow / halo** pass. It adds light; it does not draw a dark shape.
   With a zero input the glow may be slightly wrong in strength. F32M decode is left unchanged.
 
-## Open: hard-edged quad near Sly (D37–D40)
+_Later: the shadow atlas fix (D52, D54) gave this pass its input, and the glow is right on the play build (checked by hand)._
+
+## Fixed: hard-edged quad near Sly (D37–D40)
+
+_Fixed by the same patch (D53, D55). The notes below are the investigation as it stood before._
 
 - **Symptom.** A rectangle with straight edges around / under Sly: dark in the tutorial dark room (user screenshot),
   faint and pale behind the torso in the Paris route (frames 2100 / 2150).

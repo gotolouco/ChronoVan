@@ -19,17 +19,10 @@ $Py = Get-Python
 if (-not $Build) { $Build = @((Get-Content $script:P.BuildsFile -Raw | ConvertFrom-Json).builds | Where-Object { $_.status -eq 'play' })[0].name }
 $Dst = $script:P.RecompDir
 Use-Build $Build   # validates the name against builds.json, copies out\<Build>\* into the library (-ErrorAction Stop)
-$Pack = $script:P.PackPath
-$Utf8 = New-Object System.Text.UTF8Encoding($false)
-if (Test-Path "$Pack.bak") { Copy-Item "$Pack.bak" $Pack -Force } elseif (Test-Path $Pack) { Copy-Item $Pack "$Pack.bak" }
-$txt = [IO.File]::ReadAllText($Pack, $Utf8)
-if ($txt -notmatch '(?m)^MODULES\s*=.*libsmart') {
-  $lines = $txt -split "`r?`n" | Where-Object { $_ -notmatch '^GENERATED' }
-  $txt = ($lines -join "`n") -replace '(?m)^MODULES\s*=.*$', 'MODULES = "libc libgxm_es4 libgpu_es4 libfios2 libsmart"'
-  [IO.File]::WriteAllText($Pack, $txt, $Utf8)
-}
+Set-GamePack   # overrides\<TitleId>\pack.toml, the pack the build was made from: its RUN_ENV and LANGUAGES are read at each start
 $env:TARGET = ''
 $env:ATIV_DUMP = $Lib
+$env:RECOMP_PROMPT_ART = Join-Path $Root 'assets\launcher\ui\prompts'   # the button prompts of the keyboard and of Xbox controllers (docs\PROMPT_GLYPHS.md)
 $Logs = Join-Path $Root 'logs'
 [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::InvariantCulture
 $Recomp = $Dst

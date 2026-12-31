@@ -108,6 +108,66 @@ bool read_text(const std::string &path, std::string &out) {
     return true;
 }
 
+struct Language { const char *name, *code, *label; };
+// SDL's ISO 639 codes. A Vita has two Spanish and two Portuguese settings; the game answers to one of each, so the code is enough
+static const Language kLanguages[] = {{"english_us", "en", "English"}, {"french", "fr", "Fran\xC3\xA7" "ais"},
+                                      {"spanish", "es", "Espa\xC3\xB1ol"}, {"portuguese_br", "pt", "Portugu\xC3\xAAs (Brasil)"}};
+
+std::vector<std::string> pack_languages(const std::string &pack_text) {
+    std::vector<std::string> out;
+    for (size_t pos = 0; pos < pack_text.size();) {
+        size_t end = pack_text.find('\n', pos);
+        if (end == std::string::npos) end = pack_text.size();
+        const std::string line = pack_text.substr(pos, end - pos);
+        pos = end + 1;
+        if (line.compare(0, 9, "LANGUAGES") != 0) continue;
+        const size_t q1 = line.find('"'), q2 = q1 == std::string::npos ? q1 : line.find('"', q1 + 1);
+        if (q2 == std::string::npos) continue;
+        std::string word;
+        for (char c : line.substr(q1 + 1, q2 - q1 - 1) + " ") {
+            if (c != ' ') { word += c; continue; }
+            if (language_label(word)) out.push_back(word);
+            word.clear();
+        }
+        break;
+    }
+    return out;
+}
+
+const char *language_label(const std::string &name) {
+    for (const Language &l : kLanguages) if (name == l.name) return l.label;
+    return nullptr;
+}
+
+std::string match_language(const std::vector<std::string> &offered, const std::vector<std::string> &codes) {
+    for (const std::string &code : codes)
+        for (const Language &l : kLanguages)
+            if (code == l.code)
+                for (const std::string &o : offered) if (o == l.name) return o;
+    return offered.empty() ? "" : offered[0];
+}
+
+std::vector<std::string> system_languages() {
+    std::vector<std::string> out;
+    int n = 0;
+    SDL_Locale **list = SDL_GetPreferredLocales(&n);
+    for (int i = 0; list && i < n; ++i) if (list[i]->language) out.push_back(list[i]->language);
+    SDL_free(list);
+    return out;
+}
+
+int language_selftest(std::string &report) {
+    int n = 0, bad = 0;
+    auto check = [&](bool ok, const char *what) { ++n; if (!ok) { ++bad; report += std::string("FAIL language: ") + what + "\n"; } };
+    const std::vector<std::string> four = {"english_us", "french", "spanish", "portuguese_br"};
+    check(pack_languages("# LANGUAGES = \"french\"\r\nNAME = \"x\"\r\nLANGUAGES = \"english_us french spanish portuguese_br\"\r\n") == four, "the pack's line");
+    check(pack_languages("NAME = \"x\"\n").empty() && pack_languages("LANGUAGES = \"\"").empty(), "no languages");
+    check(match_language(four, {"pt", "en"}) == "portuguese_br" && match_language(four, {"de", "fr"}) == "french", "the first preferred one the game has");
+    check(match_language(four, {"de"}) == "english_us" && match_language(four, {}) == "english_us" && match_language({}, {"en"}).empty(), "none fits");
+    report += std::to_string(n) + " language checks, " + std::to_string(bad) + " failed\n";
+    return bad;
+}
+
 // project.psd1: "    Key = 'value'" on one line
 static std::string psd1_value(const std::string &text, const std::string &key) {
     size_t pos = 0;
@@ -298,6 +358,7 @@ bool Settings::load() {
         else if (key == "pup") pup = value;
         else if (key == "animations") animations = value != "0";
         else if (key == "minimize_on_play") minimize_on_play = value != "0";
+        else if (key == "vsync") vsync = value != "0";
         else if (key == "check_updates") check_updates = value != "0";
         else if (key == "latest_tag") latest_tag = value;
         else if (key == "last_check") last_check = std::strtoll(value.c_str(), nullptr, 10);
@@ -309,7 +370,7 @@ bool Settings::save() const {
     std::string f = settings_file();
     if (f.empty()) return false;
     std::string text = "pkg=" + pkg + "\nrif=" + rif + "\npup=" + pup + "\nanimations=" + (animations ? "1" : "0") +
-                       "\nminimize_on_play=" + (minimize_on_play ? "1" : "0") + "\ncheck_updates=" + (check_updates ? "1" : "0") +
+                       "\nminimize_on_play=" + (minimize_on_play ? "1" : "0") + "\nvsync=" + (vsync ? "1" : "0") + "\ncheck_updates=" + (check_updates ? "1" : "0") +
                        "\nlatest_tag=" + latest_tag + "\nlast_check=" + std::to_string(last_check) + "\n";
     return SDL_SaveFile(f.c_str(), text.data(), text.size());
 }

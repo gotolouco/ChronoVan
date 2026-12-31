@@ -108,7 +108,7 @@ Remove-Item -LiteralPath $src -Force
 # the player runs the launcher and the scripts it starts: development files stay in Git and in GitHub's source archive
 $drop = @('.github', '.gitattributes', '.gitignore', 'jogar.bat', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'DECISIONS.md', 'SECURITY.md', 'launcher',
           'assets\media', 'assets\chronovan-logo.webp', 'assets\chronovan.ico',
-          'docs\decisions', 'docs\DEBUG_MENU.md', 'docs\FAQ.md', 'docs\LIMITATIONS.md', 'docs\INPUT_MAP.md', 'docs\RENDER_NOTES.md', 'docs\ROADMAP.md', 'docs\STATUS.md', 'docs\UPSTREAM_PATCHES.md',
+          'docs\decisions', 'docs\DEBUG_MENU.md', 'docs\FAQ.md', 'docs\LIMITATIONS.md', 'docs\INPUT_MAP.md', 'docs\PROMPT_GLYPHS.md', 'docs\RENDER_NOTES.md', 'docs\ROADMAP.md', 'docs\STATUS.md', 'docs\UPSTREAM_PATCHES.md',
           'patches\README.md', 'patches\gxm_instancing\upstream.diff',
           'tools\bench.ps1', 'tools\phase2_syntax_check.ps1', 'tools\ppm2png.py',
           'tools\check-pack.ps1', 'tools\check_pack.py', 'tools\release.ps1', 'tools\seed-check.ps1', 'tools\selftest_venv_home.ps1', 'tools\selftest_update.ps1')
@@ -116,7 +116,7 @@ foreach ($d in $drop) { $p = Join-Path $stage $d; if (Test-Path -LiteralPath $p)
 Get-ChildItem -LiteralPath $stage -Recurse -Force -Filter '.gitkeep' | Remove-Item -Force
 # what the launcher and its scripts open at run time must still be there
 $keep = @('.chronovan', 'project.psd1', 'builds.json', 'CHANGELOG.md', 'docs\BUILDING.md', 'docs\player-guide.md', 'patches\set.json',
-          'overrides\PCSA00068\pack.toml', 'assets\fonts', 'assets\launcher\ui', 'tools\build.ps1', 'tools\setup.ps1', 'tools\nativ.lock',
+          'overrides\PCSA00068\pack.toml', 'assets\fonts', 'assets\launcher\ui', 'assets\launcher\ui\prompts', 'tools\build.ps1', 'tools\setup.ps1', 'tools\nativ.lock',
           'tools\lib\common.ps1', 'tools\phase2_play_manual.ps1', 'tools\collect-diagnostics.ps1', 'tools\update.ps1')
 foreach ($n in $keep) { if (-not (Test-Path -LiteralPath (Join-Path $stage $n))) { throw "the release zip would lack $n" } }
 Copy-Item -LiteralPath $exe, (Join-Path $out 'SDL3.dll') -Destination $stage -Force

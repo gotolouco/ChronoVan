@@ -1,0 +1,20 @@
+diff --git a/runtime/gfx/gfx_gpu.c b/runtime/gfx/gfx_gpu.c
+index 161cfc8..c6f32af 100644
+--- a/runtime/gfx/gfx_gpu.c
++++ b/runtime/gfx/gfx_gpu.c
+@@ -5148,6 +5148,10 @@ typedef struct { uint32_t addr, off; uint64_t lap; uint8_t *host; } LdstWin;
+ static LdstWin ldst_win[NLDSTWIN]; static int ldst_win_next;
++static uint32_t ldst_tries, ldst_hits;   /* a game that never draws twice from one window (Sly Cooper: Thieves in Time, 53 a frame) pays for the compare and the host copy only: after LDST_TRIES misses without a hit, neither */
++#define LDST_TRIES 4096
+ static uint32_t ldst_window_reuse(uint32_t addr) {
++	if (!ldst_hits && ldst_tries >= LDST_TRIES) return ~0u;
++	ldst_tries++;
+ 	for (int i = 0; i < NLDSTWIN; i++) {
+ 		LdstWin *c = &ldst_win[i];
+-		if (c->host && c->addr == addr && c->lap == wring_lap && !memcmp(c->host, G(addr), USSE_LDST_WINDOW)) { n_ldst_reused++; return c->off; }
++		if (c->host && c->addr == addr && c->lap == wring_lap && !memcmp(c->host, G(addr), USSE_LDST_WINDOW)) { n_ldst_reused++; ldst_hits = 1; return c->off; }
+ 	}
+@@ -5156,2 +5160,3 @@ static uint32_t ldst_window_reuse(uint32_t addr) {
+ static void ldst_window_placed(uint32_t addr, uint32_t off, uint32_t *dst) {
++	if (!ldst_hits && ldst_tries >= LDST_TRIES) { memcpy(dst, G(addr), USSE_LDST_WINDOW); n_ldst_new++; return; }
+ 	LdstWin *c = 0;

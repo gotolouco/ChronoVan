@@ -663,3 +663,68 @@ Finding: v0.3.2's `build.ps1` keeps no copies (D82). After a rollback to it and 
 Pick: `update.ps1 -Rollback` deletes `out\*.inputs` when the restored `tools\build.ps1` does not write them (it looks for the text `$dest.inputs`; the updater selftest fails if `build.ps1` loses it). If they cannot be deleted, the rollback still succeeds and says so. The launcher also leaves the comparison alone while an update or a rollback is running, as it does during a build.
 Reason: the copies cannot be restored, since the older version never writes any. The cost is one rebuild that was not needed for someone who rolls back and updates again without rebuilding. Rolling back between two versions that write copies keeps them.
 Rollback: revert the commit.
+
+## [2026-12-25 08:40] D84 - The frame rate is a setting, 30 to 240 or no limit
+
+Finding: the game's code passes each frame's time to everything it moves, and only these places hold it at 30 (addresses of the 1.00 eboot). (a) The flip callback `0x813684ac` waits for two vblanks. (b) `0x8135eb5c` (main loop) and `0x8135adb4` (loading screen) measure a frame in whole vblanks over 60. (c) The main loop `0x812d022c` takes no frame for shorter than 1/`Debug.Clock.ClampFreqMax` (60): above 60 fps the game would run fast. (d) Its five smoothing functions (`0x813004aa`, `0x81300532`, `0x813005d6`, `0x81300696`, `0x8130076a`, about 160 calls: cameras, turns) use a table of k^n for n = 1..6 sixtieths of a second, so a shorter frame counted as a whole sixtieth. (e) The main loop reads the controller and both touch panels once a frame, and Nativ makes each read wait for the next 60 Hz sample: found on the first Windows build, where every limit above 60 ran at 60.0. `Debug.Clock.Max30Hz` exists but nothing in this build reads it. The other 1/30 and 1/60 constants found are spawn-time steps, thresholds or Havok defaults.
+Pick: `patches/frame_rates` (every set, because the pack names its hooks) replaces the wait of (a) by an evenly spaced one, and the pack's `HOOKS` / `IHOOKS` correct (b), (c) and (d). Off 30, the reads of (e) return the latest sample at once. Above 60, where the graphics driver has no mailbox mode (AMD on Windows), the window presents at once instead of with vsync, whose submit would hold the GPU's one queue until a refresh; the picture can tear, and `RECOMP_PRESENT_MODE=fifo` keeps vsync. The setting is `frame_rate` in the game's own `settings.ini`: 30, 60, 90, 120, 144, 165, 240, or 0 for no limit (1000 at most), in the launcher's Settings and the F10 menu. 30 stays the default and runs the game's own timing, with none of this. A frame that is late takes the time it took, so a PC that misses the limit does not slow the game down.
+Reason: Nativ's own `frame_rate` option knows only 30 and 60 and expects a game with fixed 1/30 s steps. Raising the 60 Hz vblank grid itself was rejected: other waits and callbacks count on it.
+Rollback: set the frame rate to 30; or revert the patch, its lines in `patches/set.json` and the pack's `RUN_ENV`, `HOOKS` and `IHOOKS`, and rebuild.
+
+## [2026-12-25 08:45] D85 - The language is set in the launcher
+
+Finding: this release runs in four languages: the list at `0x81839098` holds English, French, Latin American Spanish and Brazilian Portuguese, and only those have voices (`/Audio/Stream/VO/`) and manual pages. `Sly4.psarc` also has `GUI/Strings_*.str` for 15 more, never loaded: for any other system language the game takes English. It asks the system once, at boot, and picks text, voices, subtitles and the start screens from the answer.
+Pick: the pack's `LANGUAGES` lists the four, which turns on Nativ's own `game_language` setting. The launcher shows that list and writes the choice to the game's own `settings.ini`. **Automatic**, the default, follows Windows (`RECOMP_GAME_LANGUAGE` for that start); English if Windows uses none of the four. `phase2_play_manual.ps1` now copies the pack from `overrides\`: it restored an old `pack.toml.bak`, which would have hidden the list.
+Reason: showing the 15 text-only languages was rejected: the game does not accept them, and they have no voices.
+Rollback: revert the commit. A `game_language` line left in `settings.ini` is ignored without the pack's list.
+
+## [2026-12-25 20:25] D86 - VSync above 60 FPS is a launcher option
+
+Finding: above 60 FPS the window presents without vsync where the driver has no mailbox mode (D84), and the picture can tear.
+Pick: **Settings > Game > VSync above 60 FPS**, off by default, kept in the launcher's own settings. When it is on, Play starts the game with `RECOMP_PRESENT_MODE=fifo`, which the runtime already honours.
+Reason: vsync can hold the GPU's one queue until a refresh, so it stays a choice. No change to the runtime, so no rebuild for it. A driver with mailbox does not tear; there the option only swaps mailbox for vsync.
+Rollback: turn the option off; or revert the commit. A `vsync` line left in the launcher's settings is ignored.
+Result (2026-12-25, 22:54 and 22:58, limit 144): the log shows vsync kept with the option on and dropped with it off, and 143 to 144 FPS in light scenes both ways. By eye there was no difference on this PC.
+
+## [2026-12-25 22:05] D87 - The game's waits last as long as it asks on Windows
+
+Finding: in two stress runs (`bench.ps1 -Mode stress`, 119.3 and 116.4 FPS, `RECOMP_WAIT_STATS`) the game's TrophyThread kept 99.6 percent of a core busy, although it only waits 1 ms at a time. `h_delay` (kernel.c) calls `nanosleep(&ts, &ts)`, and Nativ's Windows version, `win32_nanosleep`, cleared the second argument before it read the first. Every `sceKernelDelayThread` was a wait of 0, which `plat_sleep_ns` makes a 100 us busy loop: a play session of about 640 s counted 6.47 million calls from that one thread. The same runs show the limit of the frame rate: AglRenderThread is about 95 percent busy, and holds the renderer lock for about half of its time.
+Pick: `patches/win32_sleep`, in every set: read the time first.
+Reason: the wait is what the game asks for and what the console does. All its delays change with it, the loading screen's and the sound threads' too, so those need play.
+Rollback: remove `win32_sleep` from `patches/set.json` and rebuild.
+Result (2026-12-25): two stress runs on the new build, 121.8 and 116.5 FPS: no change in the frame rate beyond the noise. TrophyThread uses 0.6 percent of a core, from 99.6. Two sessions played by hand with no fault reported.
+
+## [2026-12-26 02:00] D88 - The mouse starts past the game's dead zone, and holds the aim in Bentley's hacking game (#22)
+
+Finding: the game's pad read (`0x8137a698`) ignores the middle half of each stick axis (bytes 64 to 192) and scales the rest back to 0..1. Nativ's mouse stand-in for the right stick assumed a round dead zone of 0.2, so a mouse slower than about 40 percent of full speed did nothing, and a slanted direction was bent by up to 30 degrees. The stand-in also follows the mouse's speed, so a still mouse centres the stick: right for a camera, wrong for the System Cracker hacking game, which aims and fires with the right stick.
+Pick: `patches/mouse_aim`, in every set. (a) `RECOMP_MOUSE_DEADZONE_AXIS=0.506` in the pack's `RUN_ENV` starts each axis past that dead zone, so the game reads the deflection meant (direction within 1.1 degrees in a test of the two formulas). It applies to the camera too. (b) The mouse moves a cursor over the picture in that game, and the left button fires at it instead of giving R; the R key still gives R. The ship's control code (`0x811003d8`) has the ship's place in the picture and the right stick at the same spot, `0x811010aa`: the hook `stick_aim` there puts in the exact direction from the ship to the cursor, so the stick's 8 bits and dead zones have no part in it. (c) The game's own green mark goes to the cursor. The game puts it a fixed way (`+0x5d8`) along the aim angle (`+0x55c`), moves it a fifth of the way there each frame, and shows it only while firing. `stick_aim` now solves the camera's matrix for the point under the cursor, at the mark's height, and sets angle and way from it every frame, fired or not; `aim_mark` (`0x810fd4f8`, `0x810fd7c2`, where the mark's place is stored) takes away the smoothing. A wall in between still stops the mark. The runtime draws no cursor of its own: the green mark is the cursor.
+Reason: the ship moves about the picture, so a direction from the middle of the screen would miss. A first version, played on 2026-12-26, turned a direction with the mouse without showing it: better than before, but the shots were not precise. A second, with the cursor alone, drew its ring away from the green mark, which stayed at its fixed way from the ship. A third, with the mark at the cursor and the ring on it, was played the same day and was right; the ring then had no use and was removed. A key to switch modes was rejected: that code runs only in this game, so nothing has to be chosen.
+Rollback: remove `mouse_aim` from `patches/set.json`, and `stick_aim`, `aim_mark` and `RECOMP_MOUSE_DEADZONE_AXIS` from the pack, and rebuild.
+
+## [2026-12-26 02:05] D89 - Reset clears the F10 options, and the launcher keeps lines it does not know (#15, #16, #20)
+
+Pick: **Reset this profile** also takes the options its page shows out of both `settings.ini` files (the keyboard's: Play with and the four mouse options; a controller's: L and R buttons), and **Reset all** takes all six. The dialog says that every Project Nativ game shares them. With the game open nothing is reset. The launcher writes comments and keys it does not know back at the end of a profile file, where it used to drop them.
+Reason: of the choices in #16, this is the one where the button does what it says. Other games are touched only by options that the player changed on the same page.
+Rollback: revert the commit.
+
+## [2026-12-26 13:45] D90 - Where the render thread's time goes: first cut and a sampler
+
+Finding: a stress run with `RECOMP_GPU_STATS=1` (20,000 frames, 299 draws and 507,000 indices a frame) gives the renderer 2.9 ms of the render thread's frame, with no single hot stage: render passes 0.65, vertex fetch 0.64, vertex upload 0.62, shader lookup 0.40, setup 0.23. The rest of the thread is the game's own code and the graphics calls around the draws, which no switch measures. In the upload, 53 memory windows of 64 KB a frame are compared and copied twice for a reuse that never happened in 21,900 frames. The benchmark also paid for the graphics coverage record, which play never writes: `bench.ps1` now turns it off, so its numbers go up again.
+Pick: `patches/ldst_copy`, in every set: after 4,096 windows without one reuse, one plain copy each. `patches/cpu_sampler`, in the diag set only: a sample of one thread's position every millisecond, for the part that the switches do not see.
+Reason: measure before changing more. Nothing else in the renderer's own numbers is worth a change by itself.
+Rollback: remove either patch from `patches/set.json` and rebuild.
+
+## [2026-12-26 22:15] D91 - Button prompts that follow the device: replace cells of the font sheets, starting with one glyph
+
+Finding: the game's prompts are text with button names in it, and each name is one character of a font whose five sheets hold the pictures. The cells come from the game's own maps, 50 cells and 113 frames; Cross has a still cell and an animated one of two frames. Measures, names and rules are in `docs/PROMPT_GLYPHS.md`.
+Pick: draw over the cells in the copy of the sheet that goes to the GPU, and send it again when the device in use changes. `patches/prompt_glyphs` does it for Cross as Space, off unless `RECOMP_PROMPT_STYLE` is set, and is in the diag set only, so v0.4.0 does not carry it (superseded in part by D92: the full set is in v0.4.0).
+Reason: writing over the game's memory would keep the sheets block-compressed and small, and putting words such as "[Space]" in the texts would change the width of every line. A glyph is a sign, because a cell is about 48 texels wide.
+Rollback: remove `prompt_glyphs` from `patches/set.json` and rebuild the diag build.
+
+## [2026-12-26 23:00] D92 - All the button prompts, in v0.4.0
+
+Situation: the prototype of D91 worked in play, and the user asked for the rest of the glyphs in v0.4.0. This replaces the part of D91 that kept them out of it.
+Pick: the keyboard, the mouse and Xbox controllers get their own signs in every cell that stands for a button, on by default (`prompt_style = auto`), with an option in the launcher. The signs are PNG files in `assets/launcher/ui/prompts`, read when the game runs; the runtime draws the key caps and sends the sheet up four times as large. The patch is in the shadow and diag sets. L2, R2, L3 and the tilting controller keep the game's picture on the keyboard, because no key does their work.
+Reason: files can be reviewed and changed without a build. At the sheet's own size the movement keys were not readable. Controllers that are neither PlayStation nor Xbox keep the game's pictures until someone with one can check their labels.
+Added on 2026-12-27: the buttons to press fast are models with a texture of their own, found in play in the Paris prologue; the same patch draws their faces.
+Rollback: remove `prompt_glyphs` from the shadow set in `patches/set.json` and rebuild; or, without a build, remove the `RECOMP_PROMPT_ART` line from `tools\phase2_play_manual.ps1`.
