@@ -706,3 +706,10 @@ Rollback: remove `mouse_aim` from `patches/set.json`, and `stick_aim`, `aim_mark
 Pick: **Reset this profile** also takes the options its page shows out of both `settings.ini` files (the keyboard's: Play with and the four mouse options; a controller's: L and R buttons), and **Reset all** takes all six. The dialog says that every Project Nativ game shares them. With the game open nothing is reset. The launcher writes comments and keys it does not know back at the end of a profile file, where it used to drop them.
 Reason: of the choices in #16, this is the one where the button does what it says. Other games are touched only by options that the player changed on the same page.
 Rollback: revert the commit.
+
+## [2026-12-26 13:45] D90 - Where the render thread's time goes: first cut and a sampler
+
+Finding: a stress run with `RECOMP_GPU_STATS=1` (20,000 frames, 299 draws and 507,000 indices a frame) gives the renderer 2.9 ms of the render thread's frame, with no single hot stage: render passes 0.65, vertex fetch 0.64, vertex upload 0.62, shader lookup 0.40, setup 0.23. The rest of the thread is the game's own code and the graphics calls around the draws, which no switch measures. In the upload, 53 memory windows of 64 KB a frame are compared and copied twice for a reuse that never happened in 21,900 frames. The benchmark also paid for the graphics coverage record, which play never writes: `bench.ps1` now turns it off, so its numbers go up again.
+Pick: `patches/ldst_copy`, in every set: after 4,096 windows without one reuse, one plain copy each. `patches/cpu_sampler`, in the diag set only: a sample of one thread's position every millisecond, for the part that the switches do not see.
+Reason: measure before changing more. Nothing else in the renderer's own numbers is worth a change by itself.
+Rollback: remove either patch from `patches/set.json` and rebuild.

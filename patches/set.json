@@ -11,7 +11,9 @@
     "input_map",
     "frame_rates",
     "win32_sleep",
-    "mouse_aim"
+    "mouse_aim",
+    "ldst_copy",
+    "cpu_sampler"
   ],
   "rules": [
     {
@@ -60,7 +62,9 @@
     "input_map": "input_map/input_map.patch",
     "frame_rates": "frame_rates/frame_rates.patch",
     "win32_sleep": "win32_sleep/win32_sleep.patch",
-    "mouse_aim": "mouse_aim/mouse_aim.patch"
+    "mouse_aim": "mouse_aim/mouse_aim.patch",
+    "ldst_copy": "ldst_copy/ldst_copy.patch",
+    "cpu_sampler": "cpu_sampler/cpu_sampler.patch"
   },
   "sets": {
     "f32m": [
@@ -68,7 +72,8 @@
       "gxm_instancing",
       "frame_rates",
       "win32_sleep",
-      "mouse_aim"
+      "mouse_aim",
+      "ldst_copy"
     ],
     "hotkey": [
       "f32m",
@@ -76,7 +81,8 @@
       "gxm_instancing",
       "frame_rates",
       "win32_sleep",
-      "mouse_aim"
+      "mouse_aim",
+      "ldst_copy"
     ],
     "shadow": [
       "shadow_build",
@@ -84,7 +90,8 @@
       "input_map",
       "frame_rates",
       "win32_sleep",
-      "mouse_aim"
+      "mouse_aim",
+      "ldst_copy"
     ],
     "diag": [
       "shadow_build",
@@ -94,7 +101,9 @@
       "input_map",
       "frame_rates",
       "win32_sleep",
-      "mouse_aim"
+      "mouse_aim",
+      "ldst_copy",
+      "cpu_sampler"
     ]
   }
 }
