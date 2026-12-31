@@ -25,6 +25,9 @@ _Last updated: 2026-12-25._ Short dashboard; the details live in [LIMITATIONS.md
   (`patches/gxm_instancing`, D69, in every build set). Gone on the play build: the yellow shards around Sly, the dark
   rectangle around the green laser (Paris laser scene, D58-D67) and the hard-edged light cones (D52-D57, D64-D65).
 - **VSync above 60 FPS** in the launcher (D86), and the game's waits at their real length (D87): played by hand on 2026-12-25.
+- **Bentley's hacking game with the mouse** (D88) and **Reset** in the launcher (D89): played and tried by hand on 2026-12-26.
+- **Button prompts** of the device in use (D92): the full set played with the keyboard on 2026-12-26 and 27; with a controller, only
+  the one-glyph prototype was.
 - The launcher's Language choice (D85): all four languages reported good by hand on Windows on 2026-12-25.
 - Frame rates above 30 (D84): played by hand on 2026-12-25 with no fault reported. In a 10-minute session's log, 120 and 144 held
   steady in light scenes; with a higher limit or none the game mostly ran at 180 to 300. Heavy scenes drop to about 100-130 at any

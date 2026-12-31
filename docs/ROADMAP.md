@@ -15,6 +15,14 @@ In the same release:
 
 - [x] VSync above 60 FPS, a launcher option (D86).
 - [x] A game thread that kept a whole processor core busy (D87): from 99.6 to 0.6 percent of a core.
+- [x] The mouse in Bentley's hacking game ([#22](https://github.com/gotolouco/ChronoVan/issues/22), D88): the green aim mark goes where the mouse points.
+- [x] Reset on the Controls page ([#15](https://github.com/gotolouco/ChronoVan/issues/15), [#16](https://github.com/gotolouco/ChronoVan/issues/16)) and lines the
+  launcher does not know ([#20](https://github.com/gotolouco/ChronoVan/issues/20)) (D89).
+- [ ] Button prompts that show the keys, the mouse or the Xbox controller in use (D91, D92, [PROMPT_GLYPHS.md](PROMPT_GLYPHS.md)).
+  Played with the keyboard; the full set is still to be played with a controller.
+- [x] Find what the render thread spends its time on, and cut the first cost (D90). `bench.ps1 -Mode stress` averages 192 FPS (lowest
+  137) on the main test PC (Ryzen 5 5500 + Radeon RX 7600), from about 120; part of the rise is the benchmark no longer recording
+  data that play never records. The render thread is now 88 percent busy and the main one 81, so neither holds the other back by much.
 
 Before the release:
 
@@ -26,8 +34,6 @@ Before the release:
 ## After that
 
 ### Performance
-- Heavy scenes run at about 100 to 130 FPS on the main test PC (Ryzen 5 5500 + Radeon RX 7600). The render thread is what holds
-  them back: about 95 percent busy (D87). Find what it spends its time on.
 - Measure Project Nativ's profile-guided build (`vitarecomp pgo`; about 7 percent on another game, by its own numbers). Left out of
   v0.4.0: it compiles the whole game again on every player's PC, and its options are split at spaces, so a Windows user name with
   one would break the build.

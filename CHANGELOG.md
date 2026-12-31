@@ -2,7 +2,7 @@
 
 All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build hashes are printed by `tools\build.ps1`.
 
-## [v0.4.0] - 26/12/25
+## [v0.4.0] - 26/12/31
 
 **From v0.3.3, the game must be built again:** `patches/frame_rates` is new and the pack changed. The launcher says so and keeps Play off until you press **Rebuild**. It took about 11 minutes on the main desktop PC.
 

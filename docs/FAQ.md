@@ -23,8 +23,8 @@ save the game writes to `out\saves\manual_<stamp>\`. All of `out\` stays local.
 
 ### How fast does it run?
 At the game's own 30 FPS until you pick another limit in **Settings > Game > Frame rate**: 60, 90, 120, 144, 165, 240 or
-Uncapped. On the main test PC (Ryzen 5 5500 + Radeon RX 7600), 120 and 144 hold in light scenes and heavy scenes drop to about
-100 to 130. Above 60 the picture can tear on AMD graphics cards. F2 raises render scale at GPU cost.
+Uncapped. On the main test PC (Ryzen 5 5500 + Radeon RX 7600), 120 and 144 hold in light scenes. Heavy scenes dropped to about
+100 to 130 when they were last played with a counter, before the last changes of v0.4.0; its benchmark now averages 192. Above 60 the picture can tear on AMD graphics cards. F2 raises render scale at GPU cost.
 
 ### The Binocucom does not open when I click its icon.
 Use **F3** (keyboard) or **L3** (controller). It taps the icon's centre on the front panel. If your layout differs,
