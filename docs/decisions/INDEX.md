@@ -97,3 +97,4 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D90 | 2026-12-26 | Where the render thread's time goes: first cut and a sampler | active |
 | D91 | 2026-12-26 | Button prompts that follow the device: replace cells of the font sheets, starting with one glyph | active |
 | D92 | 2026-12-26 | All the button prompts, in v0.4.0 | active |
+| D93 | 2026-12-31 | The launcher is decorated at New Year | active |
