@@ -713,3 +713,18 @@ Finding: a stress run with `RECOMP_GPU_STATS=1` (20,000 frames, 299 draws and 50
 Pick: `patches/ldst_copy`, in every set: after 4,096 windows without one reuse, one plain copy each. `patches/cpu_sampler`, in the diag set only: a sample of one thread's position every millisecond, for the part that the switches do not see.
 Reason: measure before changing more. Nothing else in the renderer's own numbers is worth a change by itself.
 Rollback: remove either patch from `patches/set.json` and rebuild.
+
+## [2026-12-26 22:15] D91 - Button prompts that follow the device: replace cells of the font sheets, starting with one glyph
+
+Finding: the game's prompts are text with button names in it, and each name is one character of a font whose five sheets hold the pictures. The cells come from the game's own maps, 50 cells and 113 frames; Cross has a still cell and an animated one of two frames. Measures, names and rules are in `docs/PROMPT_GLYPHS.md`.
+Pick: draw over the cells in the copy of the sheet that goes to the GPU, and send it again when the device in use changes. `patches/prompt_glyphs` does it for Cross as Space, off unless `RECOMP_PROMPT_STYLE` is set, and is in the diag set only, so v0.4.0 does not carry it (superseded in part by D92: the full set is in v0.4.0).
+Reason: writing over the game's memory would keep the sheets block-compressed and small, and putting words such as "[Space]" in the texts would change the width of every line. A glyph is a sign, because a cell is about 48 texels wide.
+Rollback: remove `prompt_glyphs` from `patches/set.json` and rebuild the diag build.
+
+## [2026-12-26 23:00] D92 - All the button prompts, in v0.4.0
+
+Situation: the prototype of D91 worked in play, and the user asked for the rest of the glyphs in v0.4.0. This replaces the part of D91 that kept them out of it.
+Pick: the keyboard, the mouse and Xbox controllers get their own signs in every cell that stands for a button, on by default (`prompt_style = auto`), with an option in the launcher. The signs are PNG files in `assets/launcher/ui/prompts`, read when the game runs; the runtime draws the key caps and sends the sheet up four times as large. The patch is in the shadow and diag sets. L2, R2, L3 and the tilting controller keep the game's picture on the keyboard, because no key does their work.
+Reason: files can be reviewed and changed without a build. At the sheet's own size the movement keys were not readable. Controllers that are neither PlayStation nor Xbox keep the game's pictures until someone with one can check their labels.
+Added on 2026-12-27: the buttons to press fast are models with a texture of their own, found in play in the Paris prologue; the same patch draws their faces.
+Rollback: remove `prompt_glyphs` from the shadow set in `patches/set.json` and rebuild; or, without a build, remove the `RECOMP_PROMPT_ART` line from `tools\phase2_play_manual.ps1`.

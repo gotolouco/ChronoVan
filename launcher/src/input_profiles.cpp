@@ -128,7 +128,7 @@ std::string g_prev_map, g_prev_cfg;
 std::set<std::pair<SDL_JoystickID, int>> g_pulled;
 std::string g_game_ini, g_shared_ini;
 const char *const kOptions[] = {"input_mode", "mouse_look", "raw_look", "mouse_sens", "mouse_invert", "shoulder_buttons",
-                                "frame_rate", "game_language"};
+                                "frame_rate", "game_language", "prompt_style"};
 std::map<std::string, std::string> g_options;   // what the two files said at the last read
 bool (*g_game_open)() = nullptr;
 std::vector<std::string> g_backups;
@@ -262,7 +262,7 @@ std::string ini_drop(const std::string &text, const char *key) {
 }
 
 // this game's own choices: written to its own file, where the game's F10 menu keeps them, never to the one every game reads
-bool own_option(const std::string &key) { return key == "frame_rate" || key == "game_language"; }
+bool own_option(const std::string &key) { return key == "frame_rate" || key == "game_language" || key == "prompt_style"; }
 
 bool valid_option(const std::string &key, const std::string &v) {
     if (key == "frame_rate") {
@@ -271,6 +271,7 @@ bool valid_option(const std::string &key, const std::string &v) {
     }
     if (key == "game_language") return !v.empty() && v.size() < 32 && v.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == std::string::npos;
     if (key == "input_mode") return v == "auto" || v == "pad" || v == "kbm";
+    if (key == "prompt_style") return v == "auto" || v == "pad" || v == "keyboard";
     if (key == "mouse_look" || key == "raw_look" || key == "mouse_invert") return v == "0" || v == "1";
     if (key == "shoulder_buttons") return v == "triggers" || v == "bumpers";
     if (key != "mouse_sens" || v.empty()) return false;
@@ -1303,6 +1304,8 @@ int selftest(std::string &report) {
         check(option("frame_rate") == "0" && option("game_language") == "portuguese_br" &&
               !set_option("frame_rate", "61", why) && !set_option("frame_rate", "", why) && !set_option("game_language", "../x", why) && !set_option("game_language", "", why),
               "only the frame rates on the list, and only a language's name");
+        check(set_option("prompt_style", "keyboard", why) && option("prompt_style") == "keyboard" && text(shared) == "mouse_look = 0\n" && !set_option("prompt_style", "kbm", why),
+              "the button prompts go to the game's own file, and only the three styles");
         put(game, own + "raw_look = 0\r\n");
         put(shared, "raw_look = 1\n");
         check((load_options(), option("raw_look") == "0") && option("mouse_sens").empty(), "the game's own value is shown");

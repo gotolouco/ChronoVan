@@ -1009,6 +1009,17 @@ void game_panel_rows() {
                 ImGui::EndCombo();
             }
         }
+        option_row("Button prompts");
+        static const struct { const char *value, *label; } styles[] = {{"auto", "Automatic"}, {"pad", "Controller"}, {"keyboard", "Keyboard and mouse"}};
+        const std::string style = input::option("prompt_style");
+        int at = 0;   // (nothing stored, or an unknown word: automatic, as the game reads it)
+        for (int i = 1; i < 3; i++) if (style == styles[i].value) at = i;
+        if (ImGui::BeginCombo("##prompts", styles[at].label)) {
+            for (int i = 0; i < 3; i++)
+                if (ImGui::Selectable(styles[i].label, i == at)) put_option("prompt_style", styles[i].value);
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The buttons shown in the game's messages. Automatic follows your keyboard or controller while you play.");
         ImGui::EndTable();
     }
     if (ImGui::Checkbox("VSync above 60 FPS", &g_settings.vsync)) g_settings.save();
@@ -1017,7 +1028,7 @@ void game_panel_rows() {
     ImGui::PushTextWrapPos(0);
     if (!installed) ImGui::TextDisabled("Build the game first.");
     else if (open) ImGui::TextDisabled("Close the game to change this.");
-    else ImGui::TextDisabled("Text, voices and subtitles. Used from the next time you press Play.");
+    else ImGui::TextDisabled("Language is for text, voices and subtitles. Changes apply the next time you press Play.");
     if (!g_option_error.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kAmber), "%s", g_option_error.c_str());
     ImGui::PopTextWrapPos();
     ImGui::Spacing();

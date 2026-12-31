@@ -95,3 +95,5 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D88 | 2026-12-26 | The mouse starts past the game's dead zone, and holds the aim in Bentley's hacking game | active |
 | D89 | 2026-12-26 | Reset clears the F10 options, and the launcher keeps lines it does not know | active |
 | D90 | 2026-12-26 | Where the render thread's time goes: first cut and a sampler | active |
+| D91 | 2026-12-26 | Button prompts that follow the device: replace cells of the font sheets, starting with one glyph | active |
+| D92 | 2026-12-26 | All the button prompts, in v0.4.0 | active |

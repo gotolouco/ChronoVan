@@ -13,7 +13,8 @@
     "win32_sleep",
     "mouse_aim",
     "ldst_copy",
-    "cpu_sampler"
+    "cpu_sampler",
+    "prompt_glyphs"
   ],
   "rules": [
     {
@@ -44,6 +45,12 @@
       ]
     },
     {
+      "patch": "prompt_glyphs",
+      "requires": [
+        "input_map"
+      ]
+    },
+    {
       "patch": "input_map",
       "requires": [
         "shadow_build"
@@ -64,7 +71,8 @@
     "win32_sleep": "win32_sleep/win32_sleep.patch",
     "mouse_aim": "mouse_aim/mouse_aim.patch",
     "ldst_copy": "ldst_copy/ldst_copy.patch",
-    "cpu_sampler": "cpu_sampler/cpu_sampler.patch"
+    "cpu_sampler": "cpu_sampler/cpu_sampler.patch",
+    "prompt_glyphs": "prompt_glyphs/prompt_glyphs.patch"
   },
   "sets": {
     "f32m": [
@@ -91,7 +99,8 @@
       "frame_rates",
       "win32_sleep",
       "mouse_aim",
-      "ldst_copy"
+      "ldst_copy",
+      "prompt_glyphs"
     ],
     "diag": [
       "shadow_build",
@@ -103,7 +112,8 @@
       "win32_sleep",
       "mouse_aim",
       "ldst_copy",
-      "cpu_sampler"
+      "cpu_sampler",
+      "prompt_glyphs"
     ]
   }
 }
