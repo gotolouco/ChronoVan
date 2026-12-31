@@ -22,8 +22,9 @@ Headless test runs use `...\recomp\test_win\fs\savedata0` and start from a fresh
 save the game writes to `out\saves\manual_<stamp>\`. All of `out\` stays local.
 
 ### How fast does it run?
-Paced at the game's 30 FPS (29.97 mean, very few frames over 40 ms). Unpaced headroom is about 81 FPS mean (min 64)
-on the stress route (job 020, `out\PCSA00068_f32m`). F2 raises render scale at GPU cost.
+At the game's own 30 FPS until you pick another limit in **Settings > Game > Frame rate**: 60, 90, 120, 144, 165, 240 or
+Uncapped. On the main test PC (Ryzen 5 5500 + Radeon RX 7600), 120 and 144 hold in light scenes. Heavy scenes dropped to about
+100 to 130 when they were last played with a counter, before the last changes of v0.4.0; its benchmark now averages 192. Above 60 the picture can tear on AMD graphics cards. F2 raises render scale at GPU cost.
 
 ### The Binocucom does not open when I click its icon.
 Use **F3** (keyboard) or **L3** (controller). It taps the icon's centre on the front panel. If your layout differs,
@@ -34,9 +35,6 @@ Expected. PSN (`SceNpTus`, content rating) and AR camera features are stubbed; t
 dialogs and carries on.
 
 ### Known visual issues
-- A hard-edged translucent or dark rectangle can appear near Sly in some rooms (suspected blob-shadow pass). Under
-  investigation; see [RENDER_NOTES.md](RENDER_NOTES.md).
-- Light glow around lamps and windows may be slightly off in strength (its F32M input reads zero).
 - Two identical runs are not pixel-identical even on the fixed clock, so tiny shimmer between runs is not a bug.
 
 ### How do I update ChronoVan?

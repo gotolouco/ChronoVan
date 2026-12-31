@@ -4,9 +4,22 @@
 NAME = "Sly Cooper: Thieves in Time™"
 TIER = "experimental"
 MODULES = "libc libgxm_es4 libgpu_es4 libfios2 libsmart"
+# the languages this release runs in: its own list (0x81839098: English, French, Latin American Spanish, Brazilian Portuguese),
+# the four it has voices for. The other GUI/Strings_*.str in Sly4.psarc are never loaded: any other system language gives English
+LANGUAGES = "english_us french spanish portuguese_br"
+# frame_rates: any frame rate, set by "frame_rate" in settings.ini (patches\frame_rates; 30 is the game's own)
+# RECOMP_MOUSE_DEADZONE_AXIS: the game ignores the middle half of each stick axis (0x8137a698), so the mouse starts past it
+RUN_ENV = "RECOMP_GAME_OPTIONS=frame_rates RECOMP_MOUSE_DEADZONE_AXIS=0.506"
 
 [versions."1.00"]
 sha256 = "bfe73ae5cbe442a65cbb79832526f8d0a1dd6d757bd3bbd1939cd4106035c3b7"
 status = "supported"
 # a function the static analysis misses; found on a run (DECISIONS D20), so a clean install needs it from its first build
 FUNCTION_SEEDS = "0x8165924c:thumb"
+# stick_aim: where the ship of Bentley's System Cracker hacking game has read the right stick, which aims and fires;
+# aim_mark: the two places that store where its green aim mark goes
+# frame_rates: the two places that turn the vblanks of a frame into its time (the main loop's flip, the loading screen's), and
+# the load of Debug.Clock.ClampFreqMax, 60: the main loop takes no frame for shorter than 1/60 s
+IHOOKS = "0x8135ebf0:free_dt 0x8135ade8:free_dt 0x812d0bf0:free_max 0x8130052c:damp_out_s0 0x813005c4:damp_out_s1 0x81300678:damp_out_s0 0x81300744:damp_out_s0 0x813007f0:damp_out_s2 0x811010aa:stick_aim 0x810fd4f8:aim_mark 0x810fd7c2:aim_mark"
+# and its five smoothing functions (cameras, turns), whose table knows no step under 1/60 s; damp_out is the load from it
+HOOKS = "0x813004aa:damp_k0 0x81300532:damp_m2 0x813005d6:damp_m0 0x81300696:damp_m0 0x8130076a:damp_k2"

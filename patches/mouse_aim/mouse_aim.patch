@@ -1,0 +1,96 @@
+diff --git a/runtime/core/hooks.c b/runtime/core/hooks.c
+index 61fe35b..dac4704 100644
+--- a/runtime/core/hooks.c
++++ b/runtime/core/hooks.c
+@@ -101,2 +101,47 @@ void recomp_ihook_damp_out_s2(Cpu *c, int reg) { (void)reg; if (damp_on) c->vfp.
+ 
++/* Sly Cooper: Thieves in Time's System Cracker, aimed with the mouse (window.c window_stick_aim). The ship's control code asks
++ * here, IHOOKS="addr:stick_aim", with the right stick in s16 (x) and s0 (y), its squared length in s2, the ship in r4. The game
++ * keeps its aim as an angle (+0x55c) and puts its own green mark a fixed way along it (+0x5d8), at +0x5c0, while it fires and for
++ * the time in +0x5d0 after. With the mouse the angle and the way are those of the point under the cursor, at the mark's height:
++ * the camera's matrix is linear in the way to go along x and z, so two equations give that point. The mark then stays shown and
++ * is where the cursor is, or at the wall the shot stops at */
++int window_stick_aim(float ship_x, float ship_y, float *x, float *y);
++static int aim_mouse;
++static float gf(uint32_t a) { float f; memcpy(&f, G(a), 4); return f; }
++static void gf_set(uint32_t a, float f) { memcpy(G(a), &f, 4); }
++static void aim_clip(uint32_t m, float x, float y, float z, float one, float o[4]) { for (int i = 0; i < 4; i++) o[i] = x * gf(m + 4 * i) + y * gf(m + 16 + 4 * i) + z * gf(m + 32 + 4 * i) + one * gf(m + 48 + 4 * i); }
++void recomp_ihook_stick_aim(Cpu *c, int reg) {
++	(void)reg; static uint32_t was; static float way;   /* the ship whose way was changed, and the game's own */
++	const uint32_t ship = c->r[4], m = RD32(RD32(0x81838f44) + 0x128120) + 0x518;
++	const float sx = gf(ship + 0x90), sz = gf(ship + 0x98), h = gf(ship + 0x5c4), ang = gf(ship + 0x55c);
++	float p[4], ex[4], ez[4], cx, cy;
++	aim_clip(m, sx, h, sz, 1, p);   /* the ship in the picture */
++	aim_clip(m, 1, 0, 0, 0, ex); aim_clip(m, 0, 0, 1, 0, ez);
++	const int on = p[3] > 0 ? window_stick_aim((p[0] / p[3] + 1) / 2, (1 - p[1] / p[3]) / 2, &cx, &cy) : 0;
++	aim_mouse = on != 0;
++	if (!on) { if (was == ship) gf_set(ship + 0x5d8, way); was = 0; return; }
++	if (was != ship) { was = ship; way = gf(ship + 0x5d8); }
++	const float nx = 2 * cx - 1, ny = 1 - 2 * cy;   /* p + a * ex + b * ez is at (nx, ny) */
++	const float a1 = ex[0] - nx * ex[3], b1 = ez[0] - nx * ez[3], k1 = nx * p[3] - p[0], a2 = ex[1] - ny * ex[3], b2 = ez[1] - ny * ez[3], k2 = ny * p[3] - p[1];
++	const float det = a1 * b2 - a2 * b1; float t = ang, dist = way;
++	if (fabsf(det) > 1e-9f) {
++		const float a = (k1 * b2 - k2 * b1) / det, b = (a1 * k2 - a2 * k1) / det, d = sqrtf(a * a + b * b);
++		/* the game's way for an angle t: U cos t + V sin t, over the ground the ship is on */
++		const uint32_t u = fabsf(gf(ship + 0x52c)) > 0.9f ? 0x518 : 0x528;
++		const float ux = gf(ship + u), uz = gf(ship + u + 8), vx = gf(ship + 0x508), vz = gf(ship + 0x510), dd = ux * vz - uz * vx;
++		if (d > 0.05f && fabsf(dd) > 1e-6f && p[3] + a * ex[3] + b * ez[3] > 0) { t = atan2f((ux * b - uz * a) / dd, (a * vz - b * vx) / dd); dist = d; }
++	}
++	gf_set(ship + 0x55c, t); gf_set(ship + 0x5d8, dist); gf_set(ship + 0x5d0, 1);
++	if (on == 2) { c->vfp.f[16] = -sinf(t); c->vfp.f[0] = -cosf(t); c->vfp.f[2] = 1; }   /* fire: the game takes the angle back from these */
++	else c->vfp.f[2] = 0;
++}
++/* IHOOKS="addr:aim_mark" where the mark's new place (s17, s18, s20) has been stored, a fifth of the way s0, s1, s2 to where it is
++ * due: with the mouse it goes all of the way */
++void recomp_ihook_aim_mark(Cpu *c, int reg) {
++	(void)reg; const uint32_t ship = c->r[4];
++	if (!aim_mouse) return;
++	c->vfp.f[17] += 0.8f * c->vfp.f[0]; c->vfp.f[18] += 0.8f * c->vfp.f[1]; c->vfp.f[20] += 0.8f * c->vfp.f[2];
++	gf_set(ship + 0x5c0, c->vfp.f[17]); gf_set(ship + 0x5c4, c->vfp.f[18]); gf_set(ship + 0x5c8, c->vfp.f[20]);
++}
++
+ /* a register holding the native aspect, 960/544 (0x3fe1e1e2, built by a movw/movt): widened by aspect_widen(), for a
+diff --git a/runtime/ui/window.c b/runtime/ui/window.c
+index 23435d8..ed67468 100644
+--- a/runtime/ui/window.c
++++ b/runtime/ui/window.c
+@@ -529,2 +529,14 @@ void window_touch_twist_hint(void) { __atomic_store_n(&twist_hint_ns, SDL_GetTic
+ static int twist_wanted(void) { uint64_t t = __atomic_load_n(&twist_hint_ns, __ATOMIC_RELAXED); return t && SDL_GetTicksNS() - t < 200000000ull && !display_pstv_active(); }   /* (nor this) */
++/* a twin-stick game, aimed with the mouse as with a cursor: its hook asks each frame, with the ship's place in the
++ * picture (0..1 from the top left), and gets the cursor's: 0 no mouse in use, 1 aim there, 2 fire too (the left
++ * button held, in place of its own action). The mouse moves the cursor and nothing else meanwhile. Nothing is drawn
++ * here: the hook moves the game's own mark to it */
++static uint64_t aim_hint_ns; static volatile int aim_fire; static volatile float aim_x, aim_y;
++static int aim_wanted(void) { uint64_t t = __atomic_load_n(&aim_hint_ns, __ATOMIC_RELAXED); return t && SDL_GetTicksNS() - t < 200000000ull && !display_pstv_active(); }
++int window_stick_aim(float ship_x, float ship_y, float *x, float *y) {
++	if (!aim_wanted()) { aim_x = ship_x; aim_y = ship_y > 0.3f ? ship_y - 0.2f : ship_y + 0.2f; }   /* (it begins: the cursor near the ship) */
++	__atomic_store_n(&aim_hint_ns, SDL_GetTicksNS(), __ATOMIC_RELAXED);
++	*x = aim_x; *y = aim_y;
++	return !kbm_on || !rel_on ? 0 : aim_fire ? 2 : 1;
++}
+ static volatile int twist_down, twist_x[2], twist_y[2];
+@@ -1350,2 +1362,4 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 				if (e.type == SDL_EVENT_MOUSE_MOTION && now_us() - rel_since_us < 60000) continue;
++				if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && aim_wanted()) { aim_fire = 1; continue; }   /* (window_stick_aim) */
++				if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT && aim_fire) { aim_fire = 0; continue; }
+ 				if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && gesture_wanted()) {   /* a swipe: see window_touch_gesture_hint */
+@@ -1488,2 +1502,8 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 				}
++				const int aim = rel_on && aim_wanted();
++				if (aim) {   /* a count is a pixel of the window at sensitivity 1 */
++					int ww = 0, wh = 0; SDL_GetWindowSize(win, &ww, &wh); const float k = window_mouse_sens() / 256.0f / (float)(wh > 0 ? wh : 544);
++					const float x = aim_x + look_dx_q8 * k * 544 / 960, y = aim_y + look_dy_q8 * k;
++					aim_x = x < 0 ? 0 : x > 1 ? 1 : x; aim_y = y < 0 ? 0 : y > 1 ? 1 : y;
++				} else aim_fire = 0;
+ 				look_dx_q8 = look_dy_q8 = 0;
+@@ -1500,2 +1520,10 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 				} else ox = oy = 0;
++				if (aim) vx = vy = ox = oy = 0;
++				/* RECOMP_MOUSE_DEADZONE_AXIS=0..1 (a game's conf): the game ignores that much of each axis by itself, and scales
++				 * the rest back to 0..1: each axis starts past it, so the game reads the very deflection meant, slow or slanted */
++				static float da = -1; if (da < 0) { const char *e = getenv("RECOMP_MOUSE_DEADZONE_AXIS"); da = e ? (float)atof(e) : 0; if (da < 0 || da >= 1) da = 0; }
++				if (da > 0) {
++					ox = vx; oy = vy;
++					ox = fabsf(ox) < 0.002f ? 0 : copysignf(da + (1 - da) * fabsf(ox), ox); oy = fabsf(oy) < 0.002f ? 0 : copysignf(da + (1 - da) * fabsf(oy), oy);
++				}
+ 				sticks[2] = (uint8_t)lroundf(127.5f + ox * 127.5f); sticks[3] = (uint8_t)lroundf(127.5f + oy * 127.5f);

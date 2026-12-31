@@ -2,6 +2,26 @@
 
 All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build hashes are printed by `tools\build.ps1`.
 
+## [v0.4.0] - 26/12/31
+
+**From v0.3.3, the game must be built again:** `patches/frame_rates` is new and the pack changed. The launcher says so and keeps Play off until you press **Rebuild**. It took about 11 minutes on the main desktop PC.
+
+### Added
+- **Settings > Game > Frame rate** in the launcher: 30 (the original, and the default), 60, 90, 120, 144, 165, 240 or Uncapped. The same choice is in the game's F10 menu, where it applies at once (D84). Above 60 the picture can tear on AMD graphics cards.
+- **Settings > Game > Language** in the launcher: English, French, Spanish (Latin America) and Portuguese (Brazil), the languages of this release, for text, voices and subtitles (D85).
+- **Settings > Game > VSync above 60 FPS** in the launcher, off by default: stops that tearing, and can lower the frame rate (D86).
+- The buttons in the game's messages are the ones you press: your keys and mouse buttons on the keyboard, A, B, X and Y on an Xbox controller. They change while you play. **Settings > Game > Button prompts** keeps one style (D92).
+
+### Changed
+- The language is **Automatic** until you pick one: the game starts in Windows' language when it has it, no longer always in English.
+
+### Fixed
+- Bentley's hacking game with the mouse: the green aim mark goes where the mouse points, and holding the left button fires at it (#22, D88).
+- The mouse as the camera answers to slow movements, which the game used to ignore, and to slanted ones without bending them (D88). It can feel faster: **Mouse sensitivity** is on the launcher's Controls page.
+- **Reset this profile** and **Reset all** also reset the options on the same page: Play with, the mouse options, and L and R buttons (#15, #16, D89).
+- The launcher keeps comments and lines it does not know in the profile files (#20, D89).
+- One of the game's threads kept a whole processor core busy all the time on Windows (D87).
+
 ## [v0.3.3] - 26/12/25
 
 **From v0.3.2, the game must be built again:** the mouse buttons changed `patches/input_map`. The launcher says so and keeps Play off until you press **Rebuild** (about 7 minutes on a desktop PC), however you updated.

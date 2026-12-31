@@ -18,6 +18,13 @@ The launcher is not signed, so Microsoft Defender or SmartScreen may warn about 
 
 From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** when it appears, then confirm. **Settings** has **Roll back to vX**, **Update from a zip** and a switch for the check. If your build is older than the game's patches, the launcher says so and Play waits until you press **Rebuild**. From v0.3.3 on this also works after you update by hand. v0.3 and older are updated by hand: extract the new zip over your folder.
 
+## Frame rate, language and button prompts
+In the launcher, **Settings > Game**, with the game closed:
+- **Frame rate**: 30 is the original. 60 to 240 set the most frames a second; **Uncapped** sets no limit. A PC that cannot reach the limit runs as fast as it can, at the right game speed. Above 60 the picture can tear on AMD graphics cards.
+- **VSync above 60 FPS**: stops that tearing, and can lower the frame rate. Off by default.
+- **Language**: English, French, Spanish (Latin America) or Portuguese (Brazil), for text, voices and subtitles. **Automatic** follows Windows, and is English when Windows uses another language.
+- **Button prompts**: the buttons shown in the game's messages. **Automatic** follows the keyboard or the controller while you play; the other two keep one style. A change applies the next time you press Play.
+
 ## Keyboard and mouse
 | Action | Key |
 |---|---|
@@ -39,6 +46,8 @@ From v0.3.1 on, the launcher can update itself (beta): press **Update to vX** wh
 | Mouse aim: Direct or Stick | F8 |
 
 **Mouse buttons.** As it comes, the left button is R and the right button is L. In the launcher, **Settings > Keyboard and controllers > Keyboard > Mouse buttons** gives the left, right, middle and two side buttons one action each (Cross, Circle, Square, Triangle, L, R, a D-pad direction, or None). This works only while the game holds the mouse: Mouse look on and Alt not held. Alt + click still touches, and swipe or turn prompts still use the left button, whatever you choose, None included. The wheel cannot be bound. The F10 menu does not show the mouse buttons.
+
+**Bentley's hacking game.** The mouse moves the green aim mark. Hold the left button to fire at it. A wall between the ship and the mark stops the mark.
 
 Alt frees the mouse cursor while the game runs. F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game, so the launcher does not assign them to anything else.
 
@@ -73,4 +82,4 @@ They live in `%LOCALAPPDATA%\ProjectNativ\Nativ\library\decrypted\PCSA00068\reco
 `phase2_play_manual.ps1` backs that folder up at start and copies every save the game writes to `out\saves\manual_<stamp>\`.
 
 ## Known issues
-Lamp glow slightly off (see [RENDER_NOTES.md](RENDER_NOTES.md)), PSN / Cross-Save menus answering as offline. See also the [FAQ](FAQ.md).
+PSN / Cross-Save menus answering as offline. See also the [FAQ](FAQ.md).

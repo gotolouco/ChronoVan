@@ -1,0 +1,82 @@
+diff --git a/runtime/debug/waitstats.c b/runtime/debug/waitstats.c
+index eecb588..4c8c808 100644
+--- a/runtime/debug/waitstats.c
++++ b/runtime/debug/waitstats.c
+@@ -24,7 +24,7 @@
+ 
+ typedef struct { char name[32]; uint64_t cpu_at;   /* the CPU time at the window's start */
+ #ifdef _WIN32
+-	HANDLE h;
++	HANDLE h; DWORD tid;
+ #elif defined(__APPLE__)
+ 	mach_port_t port;
+ #else
+@@ -60,7 +60,7 @@ static WsThread *me(void) {
+ 	if (!ws_me) {
+ 		WsThread *t = calloc(1, sizeof *t); if (!t) return 0;
+ #ifdef _WIN32
+-		t->h = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId());
++		t->tid = GetCurrentThreadId(); t->h = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, t->tid);
+ #elif defined(__APPLE__)
+ 		t->port = mach_thread_self();
+ #else
+@@ -89,9 +89,59 @@ void waitstats_sleep(uint64_t t0) { WsThread *m = me(); if (!m) return; ADD(slee
+ void waitstats_held(uint64_t t0) { WsThread *m = me(); if (!m) return; const uint64_t d = waitstats_now() - t0; ADD(holds, 1); ADD(hold_ns, d); if (d > m->hold_max) m->hold_max = d; }   /* (gfx_dispatch.c: a hold of the renderer's lock ends) */
+ void waitstats_lock(uint64_t t0) { WsThread *m = me(); if (!m) return; ADD(locks, 1); ADD(lock_ns, counted(m, t0, waitstats_now())); }
+ static int by_busy(const void *a, const void *b) { const double x = *(const double *)a, y = *(const double *)b; return (x < y) - (x > y); }
++#ifdef _WIN32
++/* RECOMP_SAMPLE_PROF=<thread name> (with RECOMP_WAIT_STATS, from RECOMP_SAMPLE_FROM presents on): where that thread's time goes.
++ * Once a millisecond its instruction pointer; every 5 s sample_prof.txt in the working folder: "self <rva> <samples>" for the
++ * program's own code, and for time in a system library (memcpy, the graphics driver) "lib <name> <rva> <samples>", the rva
++ * being the first address of the program's code found on the stack. The exe's symbols name them (llvm-nm). */
++static volatile LONG prof_go;
++static void *prof_run(void *arg) {
++	const char *want = arg; const uint8_t *base = (const uint8_t *)GetModuleHandleW(0);
++	const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(base + ((const IMAGE_DOS_HEADER *)base)->e_lfanew);
++	const IMAGE_SECTION_HEADER *tx = IMAGE_FIRST_SECTION(nt);   /* (.text is the first) */
++	const uint64_t lo = (uint64_t)base + tx->VirtualAddress, hi = lo + tx->Misc.VirtualSize;
++	uint32_t *self = calloc((size_t)(hi - lo) / 16 + 1, 4);
++	enum { NLIB = 4096 }; static struct { HMODULE m; uint32_t rva, n; } lib[NLIB]; int nlib = 0;
++	HANDLE h = 0; uint64_t total = 0, last = 0; if (!self) return 0;
++	for (;;) {
++		Sleep(1); if (!prof_go) continue;
++		if (!h) {
++			DWORD tid = 0; pthread_mutex_lock(&ws_m); for (int i = 0; i < ws_n; i++) if (!strcmp(ws_threads[i]->name, want)) tid = ws_threads[i]->tid; pthread_mutex_unlock(&ws_m);
++			if (tid) h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, tid);
++			continue;
++		}
++		CONTEXT c; memset(&c, 0, sizeof c); c.ContextFlags = CONTEXT_CONTROL; uint64_t st[256]; SIZE_T got = 0;
++		if (SuspendThread(h) == (DWORD)-1) continue;
++		const BOOL ok = GetThreadContext(h, &c);   /* (nothing that may take a lock until it runs again) */
++		if (ok && !(c.Rip >= lo && c.Rip < hi)) ReadProcessMemory(GetCurrentProcess(), (void *)c.Rsp, st, sizeof st, &got);
++		ResumeThread(h);
++		if (!ok) continue;
++		total++;
++		if (c.Rip >= lo && c.Rip < hi) self[(c.Rip - lo) / 16]++;
++		else {
++			uint32_t from = 0; for (size_t i = 0; i < got / 8 && !from; i++) if (st[i] >= lo && st[i] < hi) from = (uint32_t)(st[i] - (uint64_t)base) & ~15u;
++			HMODULE m = 0; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)c.Rip, &m);
++			int i = 0; while (i < nlib && (lib[i].m != m || lib[i].rva != from)) i++;
++			if (i == nlib && nlib < NLIB) { lib[i].m = m; lib[i].rva = from; lib[i].n = 0; nlib++; }
++			if (i < nlib) lib[i].n++;
++		}
++		if (total - last < 5000) continue;
++		last = total; FILE *f = fopen("sample_prof.txt", "w"); if (!f) continue;
++		fprintf(f, "total %llu %s\n", (unsigned long long)total, want);
++		for (size_t i = 0; i <= (size_t)(hi - lo) / 16; i++) if (self[i]) fprintf(f, "self %llx %u\n", (unsigned long long)(tx->VirtualAddress + i * 16), self[i]);
++		for (int i = 0; i < nlib; i++) { char p[MAX_PATH] = "?"; GetModuleFileNameA(lib[i].m, p, sizeof p); const char *b = strrchr(p, '\\'); fprintf(f, "lib %s %x %u\n", b ? b + 1 : p, lib[i].rva, lib[i].n); }
++		fclose(f);
++	}
++}
++#endif
+ void waitstats_present(void) {   /* display.c, each present: the report every ws_every */
+ 	if (!waitstats_on()) return;
+ 	static uint64_t frames;
++#ifdef _WIN32
++	{	static uint64_t n; static long from = -2; const char *e;
++		if (from == -2) { from = -1; if ((e = getenv("RECOMP_SAMPLE_PROF")) && *e) { from = getenv("RECOMP_SAMPLE_FROM") ? atol(getenv("RECOMP_SAMPLE_FROM")) : 1; pthread_t t; if (!pthread_create(&t, 0, prof_run, (void *)e)) pthread_detach(t); } }
++		if (from >= 0 && ++n >= (uint64_t)from) prof_go = 1; }
++#endif
+ 	const uint64_t now = waitstats_now(), start = __atomic_load_n(&ws_start, __ATOMIC_RELAXED);
+ 	if (!start) { __atomic_store_n(&ws_start, now, __ATOMIC_RELAXED); return; }
+ 	if (++frames % (uint64_t)ws_every) return;

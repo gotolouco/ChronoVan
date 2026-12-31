@@ -88,3 +88,12 @@ Status is a reading of the entries: **active** = still holds; **historical** = d
 | D81 | 2026-12-25 | The launcher is decorated at Christmas | active |
 | D82 | 2026-12-25 | The launcher compares the build with its inputs | active |
 | D83 | 2026-12-25 | A rollback past the input copies deletes them | active |
+| D84 | 2026-12-25 | The frame rate is a setting, 30 to 240 or no limit | active |
+| D85 | 2026-12-25 | The language is set in the launcher | active |
+| D86 | 2026-12-25 | VSync above 60 FPS is a launcher option | active |
+| D87 | 2026-12-25 | The game's waits last as long as it asks on Windows | active |
+| D88 | 2026-12-26 | The mouse starts past the game's dead zone, and holds the aim in Bentley's hacking game | active |
+| D89 | 2026-12-26 | Reset clears the F10 options, and the launcher keeps lines it does not know | active |
+| D90 | 2026-12-26 | Where the render thread's time goes: first cut and a sampler | active |
+| D91 | 2026-12-26 | Button prompts that follow the device: replace cells of the font sheets, starting with one glyph | active |
+| D92 | 2026-12-26 | All the button prompts, in v0.4.0 | active |

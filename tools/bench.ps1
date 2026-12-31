@@ -7,6 +7,7 @@
  Writes logs\bench_<mode>_<stamp>.csv (frame, wall seconds, fps per shot window, from the shot file times),
  logs\bench_<mode>_<stamp>.json (hardware, build and its SHA-256, Nativ commit, mode, exit code, fps mean / min / max from the
  measured frame on, frames over 40 ms from the runtime's "hitch N: frame F took T ms" lines), and copies test.log and gaps.json. Exit code is vitarecomp's.
+ Unpaced and stress numbers from before 2026-12-26 are lower: they include a copy of every frame back from the GPU, and the graphics coverage record.
  tools\runner.ps1 only runs phase2_*.ps1 without parameters: run this one by hand, with the runner stopped.
 #>
 param([ValidateSet('paced', 'unpaced', 'stress')][string]$Mode = 'paced', [string]$Build = '')
@@ -62,7 +63,10 @@ if ($Mode -eq 'stress') {
   $frames = 21900; $timeout = 1200; $every = 500; $from = 1900
   $extra += " RECOMP_CLOCK=fixed RECOMP_UNPACED=1900 RECOMP_INPUT_STICKS=$($st -join ';')"
 }
-$stageEnv = @{ TEST_FRAMES = "$frames"; TIMEOUT = "$timeout"; SHOT_EVERY = "$every"; TEST_INPUT = ($parts -join ','); EXTRA_ENV = $extra }
+# without a window every frame was copied back from the GPU (about 3 ms), which play never does: keep it there. RECOMP_WAIT_STATS
+# writes each thread's CPU time to the game log
+if ($Mode -ne 'paced') { $extra += ' RECOMP_GPU_PRESENT_NOSYNC=1 RECOMP_WAIT_STATS=500' }
+$stageEnv = @{ TEST_FRAMES = "$frames"; TIMEOUT = "$timeout"; SHOT_EVERY = "$every"; TEST_INPUT = ($parts -join ','); EXTRA_ENV = $extra; TEST_COVERAGE = '0' }   # (no graphics coverage record: play never writes one)
 if ($saves) { $stageEnv['TEST_SAVES'] = $saves }
 
 # ---- run ----
@@ -98,6 +102,8 @@ if (Test-Path $tl) {
   $hf = @(Select-String -Path $tl -Pattern '^\s*hitch \d+: frame (\d+) took ([\d.]+) ms' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
   $hitches = @($hf | Where-Object { $_ -ge $from }).Count
 }
+# RECOMP_SAMPLE_PROF=<thread> in the environment (diag build, patches\cpu_sampler): where that thread's time goes
+if ($env:RECOMP_SAMPLE_PROF) { Copy-Item (Join-Path $tw 'sample_prof.txt') (Join-Path $script:P.LogDir "bench_${Mode}_samples_$stamp.txt") -Force -ErrorAction SilentlyContinue }
 Copy-Item (Join-Path $tw 'gaps.json') (Join-Path $script:P.LogDir "bench_${Mode}_gaps_$stamp.json") -Force -ErrorAction SilentlyContinue
 
 # ---- hardware and build ----

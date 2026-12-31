@@ -34,10 +34,12 @@ const Action *actions(Kind kind);          // kActions entries, in the file's or
 
 // the game's settings.ini and the shared one, the files F10 writes. Call before init.
 void set_settings_files(const std::string &game, const std::string &shared);
-// F10's input options (input_mode, mouse_look, raw_look, mouse_sens, mouse_invert, shoulder_buttons), read from and written
-// to those files: the launcher keeps no copy of its own. option() is the value the game would use, "" when neither file
+// F10's input options (input_mode, mouse_look, raw_look, mouse_sens, mouse_invert, shoulder_buttons), its frame rate
+// (frame_rate, one of kFrameRates) and its language (game_language, "auto" or a name of the pack's LANGUAGES), and prompt_style
+// (auto, pad or keyboard: docs/PROMPT_GLYPHS.md), read from and written to those files: the launcher keeps no copy of its own. option() is the value the game would use, "" when neither file
 // names it. set_option() changes that one value and nothing else, and refuses while the probe says the game is open. Before the
 // first change to a settings.ini it copies it to settings.ini.bak; backups() names the copies that exist.
+constexpr int kFrameRates[] = {30, 60, 90, 120, 144, 165, 240, 0};   // 0: no limit. The game's F10 menu has the same (patches/frame_rates)
 std::string option(const char *key);
 bool set_option(const char *key, const std::string &value, std::string &why);
 void set_game_probe(bool (*open)());
@@ -81,8 +83,10 @@ bool begin_wizard(const std::string &id);                // a connected Generic 
 bool wizard_active();
 const std::string &wizard_text();
 
-void reset(const std::string &id);                       // one profile back to its preset
-void reset_all();
+// one profile back to its preset, and the F10 options its page shows back to the game's standard ones (their lines leave both
+// settings.ini files). false: refused, why says so and nothing was reset
+bool reset(const std::string &id, std::string &why);
+bool reset_all(std::string &why);
 
 void set_game_env();                                     // RECOMP_INPUT_MAP and SDL_GAMECONTROLLERCONFIG_FILE, for the process started next
 void clear_game_env();

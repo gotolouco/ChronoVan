@@ -1,0 +1,302 @@
+diff --git a/runtime/gfx/gfx_gpu.c b/runtime/gfx/gfx_gpu.c
+index c6f32af..0d9151e 100644
+--- a/runtime/gfx/gfx_gpu.c
++++ b/runtime/gfx/gfx_gpu.c
+@@ -1032,3 +1032,3 @@ typedef struct { uint32_t addr, format, width, height; int layout; int stale, bc
+ 	                                     * another texture) and a hash of its entries (rewritten in place: decoded again) */
+-	uint8_t sx, sy; } TexEntry;   /* sx, sy: a view's texels a guest pixel (its source's scale: target_scale) */   /* chash/levels: the uploaded bytes' hash over the whole span and its mip count (get_texture: a texture that moved) */   /* samp[min][mag][addrmode_u][addrmode_v]; layout: GfxTexture's (3 = cube: a 6-layer cube texture) */
++	uint8_t sx, sy; uint8_t prompt, prompt_big; unsigned prompt_state; } TexEntry;   /* prompt: a button prompt sheet (prompt_sheet); prompt_big: tex is the redrawn one; prompt_state: what it was drawn for */   /* sx, sy: a view's texels a guest pixel (its source's scale: target_scale) */   /* chash/levels: the uploaded bytes' hash over the whole span and its mip count (get_texture: a texture that moved) */   /* samp[min][mag][addrmode_u][addrmode_v]; layout: GfxTexture's (3 = cube: a 6-layer cube texture) */
+ /* The texture table: up to MAXTEX entries and tex_budget() bytes of GPU textures (an estimate per entry, TexEntry.bytes), the
+@@ -1286,2 +1286,206 @@ static void tring_end(SDL_GPUCommandBuffer *cmd, uint32_t lo, uint32_t hi) {   /
+ }
++/* ---- button prompts that follow the device in use (Sly Cooper: Thieves in Time). The game writes its prompts with a font whose
++ * characters are button pictures, in sheets of cells that its own .bmp maps give (docs/PROMPT_GLYPHS.md): a cell's place, size
++ * and frames are the game's and stay; only the texels inside it are drawn again, in the copy the GPU gets, four times as large
++ * (the shader's coordinates are fractions of the sheet). The buttons to press fast are models instead, with their faces in
++ * textures of their own: the sign goes on the face, at the texture's size. window.c says what each button is now; the signs are PNG files
++ * in RECOMP_PROMPT_ART, the key caps under them are drawn here. A cell with no sign to show keeps the game's picture.
++ * A sheet is known by its blocks without their two colours (UBC3: the alpha half; UBC1: the indices): as it loads a block-
++ * compressed texture, the game raises its colours to 1 / 1.5 (0x8135d68a, the gain at 0x8183a654). */
++extern unsigned window_prompt_state(void); extern const char *window_prompt_glyph(int action, char *out, int n); extern int window_prompt_sticks(void);
++enum { PK_ACTION, PK_MOVE, PK_LOOK, PK_DPAD, PK_FACE };   /* one button (arg: padbind.h's action); the movement keys, the mouse, the D-pad's keys, with a direction a frame; a model's button, over its picture */
++typedef struct { uint8_t x, y, w, h, frames, kind, action; const char *dir; } PromptCell;
++static const PromptCell prompt_cells_1000[] = {
++	{5, 4, 50, 50, 1, PK_DPAD, 0, "c"}, {56, 4, 49, 50, 1, PK_ACTION, 8}, {106, 4, 49, 50, 1, PK_ACTION, 9}, {156, 4, 49, 50, 1, PK_ACTION, 10}, {206, 4, 49, 50, 1, PK_ACTION, 11},
++	{20, 55, 49, 48, 1, PK_ACTION, 3}, {76, 55, 49, 48, 1, PK_ACTION, 2}, {132, 55, 49, 48, 1, PK_ACTION, 1}, {189, 55, 49, 48, 1, PK_ACTION, 0},
++	{3, 105, 88, 47, 1, PK_ACTION, 4}, {164, 105, 88, 47, 1, PK_ACTION, 5}, {74, 157, 48, 46, 1, PK_MOVE, 0, "c"}, {124, 157, 48, 46, 1, PK_LOOK, 0, "c"},
++	{3, 213, 60, 39, 1, PK_ACTION, 6}, {71, 211, 62, 41, 1, PK_ACTION, 7}, {0},
++}, prompt_cells_1200[] = {
++	{10, 12, 58, 42, 2, PK_ACTION, 1}, {133, 12, 58, 42, 2, PK_ACTION, 2}, {9, 61, 58, 42, 2, PK_ACTION, 0}, {132, 61, 58, 42, 2, PK_ACTION, 3},
++	{4, 108, 96, 45, 2, PK_ACTION, 4}, {3, 158, 96, 45, 2, PK_ACTION, 5}, {0},
++}, prompt_cells_1300[] = {
++	{2, 6, 31, 32, 4, PK_MOVE, 0, "cucd"}, {129, 6, 31, 32, 4, PK_LOOK, 0, "cucd"}, {2, 39, 31, 30, 4, PK_MOVE, 0, "clcr"}, {129, 39, 31, 30, 4, PK_LOOK, 0, "clcr"},
++	{2, 71, 31, 32, 7, PK_MOVE, 0, "curdluc"}, {2, 104, 31, 32, 7, PK_LOOK, 0, "curdluc"}, {2, 137, 31, 32, 7, PK_MOVE, 0, "curdluc"},
++	{128, 170, 31, 28, 2, PK_ACTION, 15}, {128, 199, 30, 36, 2, PK_MOVE, 0, "cu"}, {190, 199, 30, 36, 2, PK_MOVE, 0, "cd"}, {0},
++}, prompt_cells_1400[] = {
++	{46, 5, 29, 34, 2, PK_MOVE, 0, "cu"}, {128, 6, 29, 34, 2, PK_MOVE, 0, "cd"}, {157, 41, 49, 49, 2, PK_ACTION, 8}, {4, 91, 48, 49, 2, PK_ACTION, 9},
++	{125, 91, 48, 49, 2, PK_ACTION, 11}, {5, 141, 48, 49, 2, PK_ACTION, 10}, {5, 191, 48, 48, 4, PK_DPAD, 0, "clcr"}, {0},
++};
++static const PromptCell prompt_cells_face[] = { {0, 0, 128, 128, 1, PK_FACE, 0}, {128, 0, 128, 128, 1, PK_FACE, 1}, {0, 128, 128, 128, 1, PK_FACE, 2}, {128, 128, 128, 128, 1, PK_FACE, 3}, {0} },
++	prompt_cells_l[] = { {0, 0, 128, 64, 1, PK_FACE, 4}, {0} }, prompt_cells_r[] = { {0, 0, 128, 64, 1, PK_FACE, 5}, {0} };
++static const struct { uint64_t hash; const char *name; const PromptCell *cells; uint16_t w, h; uint8_t format, scale, levels; } prompt_sheets[] = {
++	{0x909c5dbc7787c1ffull, "FontButtons_PS3_01", prompt_cells_1000, 256, 256, 0x87, 4, 3},
++	{0x5eabf80c429a4719ull, "FontButtonsAnimation_PS3_01", prompt_cells_1200, 256, 256, 0x87, 4, 3},
++	{0x439dbb435860b895ull, "FontButtonsAnimation_PS3_02", prompt_cells_1300, 256, 256, 0x87, 4, 3},
++	{0x128f3267e08f75e9ull, "FontButtonsAnimation_PS3_03", prompt_cells_1400, 256, 256, 0x87, 4, 3},
++	{0xcd8c48d1d715160eull, "DanceMenuFace_C_VITA", prompt_cells_face, 256, 256, 0x85, 1, 9},
++	{0x5797a07e528537bfull, "ButtonL1_C_VITA", prompt_cells_l, 128, 64, 0x85, 1, 8},
++	{0x5bebf9b0c2e1ab8dull, "ButtonR1_C_VITA", prompt_cells_r, 128, 64, 0x85, 1, 8},
++};
++static int prompt_sheet(const GfxTexture *t) {   /* index + 1, 0 for any other texture */
++	static int on = -1; if (on < 0) { const char *e = SDL_getenv("RECOMP_PROMPT_ART"); on = e && *e; }
++	const uint32_t f = t->format >> 24, n = t->width * t->height / 16;
++	if (!on || !((t->width == 256 && t->height == 256 && (f == 0x87 || f == 0x85)) || (t->width == 128 && t->height == 64 && f == 0x85))) return 0;
++	uint8_t part[32768]; const uint32_t z = f == 0x87 ? 8 : 4;
++	for (uint32_t i = 0; i < n; i++) memcpy(part + z * i, f == 0x87 ? G(t->data + 16 * i) : G(t->data + 8 * i + 4), z);
++	const uint64_t h = hash_bytes(part, z * n);
++	for (int i = 0; i < (int)(sizeof prompt_sheets / sizeof prompt_sheets[0]); i++) if (prompt_sheets[i].hash == h && prompt_sheets[i].format == f && prompt_sheets[i].w == t->width) return i + 1;
++	return 0;
++}
++typedef struct { char name[24]; int w, h; uint8_t *rgba; } PromptArt;
++static const PromptArt *prompt_art(const char *name) {   /* a sign's file, read once; 0: there is none, said once */
++	static PromptArt art[128]; static int n;
++	for (int i = 0; i < n; i++) if (!strcmp(art[i].name, name)) return art[i].rgba ? &art[i] : 0;
++	if (n == 128) return 0;
++	PromptArt *a = &art[n++]; snprintf(a->name, sizeof a->name, "%s", name);
++	char path[1024]; const char *d = SDL_getenv("RECOMP_PROMPT_ART"); snprintf(path, sizeof path, "%s/%s.png", d ? d : "", name);
++	SDL_Surface *f = SDL_LoadPNG(path), *s = f ? SDL_ConvertSurface(f, SDL_PIXELFORMAT_RGBA32) : 0; SDL_DestroySurface(f);
++	if (!s || s->w < 2 || s->h < 2 || !(a->rgba = malloc(4 * (size_t)s->w * s->h))) { fprintf(stderr, "    prompts: no picture \"%s\" (%s): the game's own stays\n", name, SDL_GetError()); SDL_DestroySurface(s); return 0; }
++	a->w = s->w; a->h = s->h;
++	for (int y = 0; y < s->h; y++) memcpy(a->rgba + 4 * (size_t)s->w * y, (uint8_t *)s->pixels + (size_t)s->pitch * y, 4 * (size_t)s->w);
++	SDL_DestroySurface(s);
++	return a;
++}
++/* a frame of a cell being drawn: floats, straight alpha, in the redrawn sheet's texels */
++typedef struct { float *px; int w, h; float s; } PromptPic;   /* s: the sheet's scale */
++static void prompt_over(float *p, float r, float g, float b, float a) {
++	if (a <= 0) return;
++	const float o = a + p[3] * (1 - a), k = a / o;
++	p[0] += (r - p[0]) * k; p[1] += (g - p[1]) * k; p[2] += (b - p[2]) * k; p[3] = o;
++}
++static void prompt_box(const PromptPic *c, float x0, float y0, float x1, float y1, float r, float top, float bottom) {   /* a rounded box, its grey from top to bottom */
++	const float mx = (x0 + x1) / 2, my = (y0 + y1) / 2, hx = (x1 - x0) / 2, hy = (y1 - y0) / 2; if (r > hx) r = hx; if (r > hy) r = hy;
++	for (int y = (int)fmaxf(0, y0 - 1); y < c->h && y < y1 + 1; y++) for (int x = (int)fmaxf(0, x0 - 1); x < c->w && x < x1 + 1; x++) {
++		const float dx = fabsf(x + 0.5f - mx) - hx + r, dy = fabsf(y + 0.5f - my) - hy + r;
++		const float d = dx > 0 && dy > 0 ? sqrtf(dx * dx + dy * dy) - r : fmaxf(dx, dy) - r, g = top + (bottom - top) * (y + 0.5f - y0) / (y1 - y0);
++		prompt_over(c->px + 4 * (y * c->w + x), g, g, g, d < -0.5f ? 1 : d > 0.5f ? 0 : 0.5f - d);
++	}
++}
++static void prompt_blit(const PromptPic *c, const PromptArt *a, float mx, float my, float size, const float tint[3]) {   /* a sign in a square around a point */
++	const float x0 = mx - size / 2, y0 = my - size / 2;
++	for (int y = (int)fmaxf(0, y0); y < c->h && y < y0 + size; y++) for (int x = (int)fmaxf(0, x0); x < c->w && x < x0 + size; x++) {
++		const float u = fminf(fmaxf((x + 0.5f - x0) / size * a->w - 0.5f, 0), a->w - 1.001f), v = fminf(fmaxf((y + 0.5f - y0) / size * a->h - 0.5f, 0), a->h - 1.001f);
++		const int i = (int)u, j = (int)v; const float fu = u - i, fv = v - j, k[4] = {(1 - fu) * (1 - fv), fu * (1 - fv), (1 - fu) * fv, fu * fv};
++		const uint8_t *q = a->rgba + 4 * ((size_t)j * a->w + i), *s[4] = {q, q + 4, q + 4 * a->w, q + 4 * a->w + 4}; float m[4] = {0, 0, 0, 0};
++		for (int l = 0; l < 4; l++) { const float al = s[l][3] * k[l]; m[3] += al; for (int o = 0; o < 3; o++) m[o] += s[l][o] * al; }
++		if (m[3] > 0) prompt_over(c->px + 4 * (y * c->w + x), m[0] / m[3] * tint[0], m[1] / m[3] * tint[1], m[2] / m[3] * tint[2], m[3] / 255);
++	}
++}
++static void prompt_cap(const PromptPic *c, float x0, float y0, float x1, float y1, float line, float r, float side, int lit) {   /* a key cap: white line, dark side, face; its sign's middle is the face's */
++	prompt_box(c, x0, y0, x1, y1, r + line, 255, 255);
++	if (side > 0) prompt_box(c, x0 + line, y0 + line, x1 - line, y1 - line, r, 38, 38);
++	prompt_box(c, x0 + line, y0 + line, x1 - line, y1 - line - side, r, lit ? 235 : 108, lit ? 200 : 70);
++}
++static const float PROMPT_WHITE[3] = {0.88f, 0.88f, 0.88f}, PROMPT_DARK[3] = {0.12f, 0.12f, 0.12f}, PROMPT_AS_IS[3] = {1, 1, 1};
++static const float *prompt_tint(const char *name) {   /* A B X Y have their colours */
++	static const float hue[4][3] = {{0.45f, 0.85f, 0.35f}, {0.95f, 0.38f, 0.35f}, {0.40f, 0.65f, 1.0f}, {1.0f, 0.80f, 0.25f}};
++	const char *at = !strncmp(name, "pad_", 4) && name[4] && !name[5] ? strchr("abxy", name[4]) : 0;
++	return at ? hue[name[4] == 'a' ? 0 : name[4] == 'b' ? 1 : name[4] == 'x' ? 2 : 3] : PROMPT_WHITE;
++}
++static int prompt_face(const PromptPic *c, const PromptCell *q) {   /* a model's round button or shoulder plate: a clean face, and the sign on it */
++	char b[24]; const char *name = window_prompt_glyph(q->action, b, sizeof b); const PromptArt *a = name ? prompt_art(name) : 0;
++	if (!a) return 0;
++	const int mouse = !strncmp(name, "mouse_", 6), plate = c->w > c->h; const float mx = c->w / 2.0f, my = c->h * 0.485f;
++	if (plate) prompt_box(c, 9, 13, c->w - 9, c->h - 15, 4, 108, 70);
++	else { prompt_box(c, mx - 49, my - 49, mx + 49, my + 49, 49, 235, 190); prompt_box(c, mx - 44, my - 44, mx + 44, my + 44, 44, 45, 45); prompt_box(c, mx - 42, my - 42, mx + 42, my + 42, 42, 108, 66); }
++	prompt_blit(c, a, mx, my, plate ? (mouse ? 34 : 28) : mouse ? 72 : 54, mouse ? PROMPT_AS_IS : prompt_tint(name));
++	return 1;
++}
++static int prompt_action(const PromptPic *c, const PromptCell *q, int frame) {   /* 0: leave the game's own */
++	char b[24]; const char *name = window_prompt_glyph(q->action, b, sizeof b); const PromptArt *a = name ? prompt_art(name) : 0;
++	if (!a) return 0;
++	const float S = c->s, e = 2 * S, down = frame ? 4 * S : 0, side = q->frames > 1 ? (frame ? 1 : 6) * S : 0;
++	if (!strncmp(name, "mouse_", 6)) { const float z = fminf(c->w, c->h) - 2 * e; prompt_blit(c, a, c->w / 2.0f, c->h / 2.0f + down / 4, frame ? z * 0.92f : z, PROMPT_AS_IS); return 1; }
++	const float *tint = prompt_tint(name); const int face = tint != PROMPT_WHITE, round = face || !strcmp(name, "pad_menu") || !strcmp(name, "pad_view");
++	const float H = c->h - 2 * e, W = fminf(c->w - 2 * e, !strncmp(name, "pad_", 4) && !round ? c->w : H * (round ? 1.0f : q->frames > 1 ? 1.45f : 1.1f)), x0 = (c->w - W) / 2;
++	prompt_cap(c, x0, e + down, x0 + W, e + H, 2 * S, round ? 1000 : 6 * S, side, 0);
++	prompt_blit(c, a, c->w / 2.0f, (e + down + e + H - side) / 2, fminf(W, H - down - side) - (round ? 13 : 9) * S, tint);
++	return 1;
++}
++static int prompt_keys(const PromptPic *c, const PromptCell *q, char dir) {   /* four small keys as W A S D are, an arrow on each; the direction's one lit */
++	static const struct { char d; const char *name; float x, y; } k[4] = {{'u', "up", 0, -0.5f}, {'l', "left", -1, 0.5f}, {'d', "down", 0, 0.5f}, {'r', "right", 1, 0.5f}};
++	if (!window_prompt_sticks()) return 0;
++	const float S = c->s, z = fminf((c->w - 3 * S) / 3, (c->h - 3 * S) / 2), line = z > 13 * S ? S : 0.75f * S;
++	for (int i = 0; i < 4; i++) {
++		const PromptArt *a = prompt_art(k[i].name); if (!a) return 0;
++		const float mx = c->w / 2.0f + k[i].x * z, my = c->h / 2.0f + k[i].y * z, g = z / 2 - 0.1f * S; const int lit = dir == k[i].d;
++		prompt_cap(c, mx - g, my - g, mx + g, my + g, line, 0.18f * z, 0, lit);
++		prompt_blit(c, a, mx, my, z * 0.62f, lit ? PROMPT_DARK : PROMPT_WHITE);
++	}
++	return 1;
++}
++static int prompt_look(const PromptPic *c, char dir) {
++	if (!window_prompt_sticks()) return 0;
++	const PromptArt *a = prompt_art(dir == 'u' ? "mouse_move_up" : dir == 'd' ? "mouse_move_down" : dir == 'l' ? "mouse_move_left" : dir == 'r' ? "mouse_move_right" : "mouse_move"); if (!a) return 0;
++	prompt_blit(c, a, c->w / 2.0f, c->h / 2.0f, fminf(c->w, c->h) - 2 * c->s, PROMPT_AS_IS);
++	return 1;
++}
++static int prompt_draw(const PromptCell *cells, uint8_t *big, int bw, int S) {   /* the cells of a sheet over its enlarged copy; how many frames */
++	uint8_t raise[256]; int done = 0; for (int i = 0; i < 256; i++) raise[i] = (uint8_t)lroundf(255 * powf(i / 255.0f, 1 / 1.5f));   /* (as the game does to its own) */
++	for (const PromptCell *q = cells; q->w; q++) for (int f = 0; f < q->frames; f++) {
++		PromptPic c = {0, q->w * S, q->h * S, S}; if (!(c.px = calloc((size_t)c.w * c.h, 4 * sizeof *c.px))) return done;
++		const int ok = q->kind == PK_FACE ? prompt_face(&c, q) : q->kind == PK_ACTION ? prompt_action(&c, q, f) : q->kind == PK_LOOK ? prompt_look(&c, q->dir[f]) : prompt_keys(&c, q, q->dir[f]);
++		if (ok) for (int y = 0; y < c.h; y++) for (int x = 0; x < c.w; x++) {
++			const float *p = c.px + 4 * (y * c.w + x); uint8_t *o = big + 4 * ((size_t)(q->y * S + y) * bw + (q->x + f * q->w) * S + x);
++			if (q->kind == PK_FACE) { for (int i = 0; i < 3; i++) o[i] = (uint8_t)(o[i] + (raise[(int)fminf(fmaxf(p[i] + 0.5f, 0), 255)] - o[i]) * fminf(p[3], 1) + 0.5f); continue; }
++			for (int i = 0; i < 3; i++) o[i] = p[3] > 0 ? raise[(int)fminf(fmaxf(p[i] + 0.5f, 0), 255)] : 255;
++			o[3] = (uint8_t)(fminf(p[3], 1) * 255 + 0.5f);
++		}
++		done += ok; free(c.px);
++	}
++	return done;
++}
++/* shortcut: a sheet is drawn anew at each change of device, about 25 ms; keep the drawn ones if that hitch is ever felt */
++static uint8_t *prompt_compose(const GfxTexture *t, int sheet, int *frames) {   /* the sheet enlarged as the sampler would, and its cells */
++	const int w = t->width, h = t->height, S = prompt_sheets[sheet].scale, bw = w * S, bh = h * S;
++	uint8_t *own = malloc(4 * (size_t)w * h), *big = malloc(4 * (size_t)bw * bh); if (!own || !big) { free(own); free(big); return 0; }
++	GfxTexture lv; gfx_texture_level(t, 0, &lv); gfx_decode_texture_rgba8(&lv, own);
++	for (int y = 0; y < bh; y++) {
++		const int v = y * 2 + 1 - S, j = v < 0 ? 0 : v / (2 * S), fv = v < 0 ? 0 : v % (2 * S), j1 = j + 1 < h ? j + 1 : j;
++		for (int x = 0; x < bw; x++) {
++			const int u = x * 2 + 1 - S, i = u < 0 ? 0 : u / (2 * S), fu = u < 0 ? 0 : u % (2 * S), i1 = i + 1 < w ? i + 1 : i;
++			const uint8_t *a = own + 4 * (j * w + i), *b = own + 4 * (j * w + i1), *c = own + 4 * (j1 * w + i), *d = own + 4 * (j1 * w + i1); uint8_t *o = big + 4 * ((size_t)y * bw + x);
++			for (int k = 0; k < 4; k++) o[k] = (uint8_t)(((a[k] * (2 * S - fu) + b[k] * fu) * (2 * S - fv) + (c[k] * (2 * S - fu) + d[k] * fu) * fv + 2 * S * S) / (4 * S * S));
++		}
++	}
++	free(own);
++	*frames = prompt_draw(prompt_sheets[sheet].cells, big, bw, S);
++	return big;
++}
++static void prompt_halve(uint8_t *px, uint32_t *w, uint32_t *h) {   /* in place: each texel the mean of the four it covers */
++	const uint32_t sw = *w, sh = *h, dw = sw > 1 ? sw / 2 : 1, dh = sh > 1 ? sh / 2 : 1, ox = sw > 1, oy = sh > 1;
++	for (uint32_t y = 0; y < dh; y++) for (uint32_t x = 0; x < dw; x++) {
++		const uint8_t *a = px + 4 * ((size_t)(y << oy) * sw + (x << ox)), *b = a + 4 * ox, *c = a + 4 * (size_t)sw * oy, *d = c + 4 * ox; uint8_t *o = px + 4 * ((size_t)y * dw + x);
++		for (int k = 0; k < 4; k++) { const int v = (a[k] + b[k] + c[k] + d[k] + 2) / 4; o[k] = (uint8_t)v; }
++	}
++	*w = dw; *h = dh;
++}
++static int prompt_upload(TexEntry *e, const GfxTexture *t) {   /* 0: nothing to draw, or no room for it: the sheet goes up as any texture */
++	const uint64_t t0 = us_now(); const int id = e->prompt - 1, levels = prompt_sheets[id].levels; int frames = 0;
++	const uint32_t bw = t->width * prompt_sheets[id].scale, bh = t->height * prompt_sheets[id].scale; uint32_t bytes = 0;
++	for (int l = 0; l < levels; l++) bytes += 4 * (bw >> l ? bw >> l : 1) * (bh >> l ? bh >> l : 1);
++	uint8_t *big = prompt_compose(t, id, &frames);
++	if (!big || !frames) { free(big); return 0; }
++	SDL_GPUTextureCreateInfo tci = { .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = bw, .height = bh, .layer_count_or_depth = 1, .num_levels = (Uint32)levels, .sample_count = SDL_GPU_SAMPLECOUNT_1 };
++	SDL_GPUTransferBufferCreateInfo xci = { .usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = bytes };
++	SDL_GPUTexture *tex = SDL_CreateGPUTexture(gpu(), &tci); SDL_GPUTransferBuffer *xb = SDL_CreateGPUTransferBuffer(gpu(), &xci); uint8_t *map = xb ? SDL_MapGPUTransferBuffer(gpu(), xb, false) : 0;
++	if (!tex || !map) { fprintf(stderr, "    prompts: %s: %s\n", prompt_sheets[id].name, SDL_GetError()); SDL_ReleaseGPUTexture(gpu(), tex); SDL_ReleaseGPUTransferBuffer(gpu(), xb); free(big); return 0; }
++	uint32_t w = bw, h = bh, off = 0;
++	for (int l = 0; l < levels; l++) {   /* each level half the one before: a sheet drawn small does not shimmer */
++		if (l) prompt_halve(big, &w, &h);
++		memcpy(map + off, big, 4 * (size_t)w * h); off += 4 * w * h;
++	}
++	free(big); SDL_UnmapGPUTransferBuffer(gpu(), xb);
++	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(gpu()); SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cmd);
++	w = bw; h = bh; off = 0;
++	for (int l = 0; l < levels; l++) {
++		SDL_GPUTextureTransferInfo src = { .transfer_buffer = xb, .offset = off, .pixels_per_row = w, .rows_per_layer = h }; SDL_GPUTextureRegion dst = { .texture = tex, .mip_level = (Uint32)l, .w = w, .h = h, .d = 1 };
++		SDL_UploadToGPUTexture(cp, &src, &dst, false); off += 4 * w * h; w = w > 1 ? w / 2 : 1; h = h > 1 ? h / 2 : 1;
++	}
++	SDL_EndGPUCopyPass(cp); SDL_SubmitGPUCommandBuffer(cmd); SDL_ReleaseGPUTransferBuffer(gpu(), xb);
++	if (e->tex) SDL_ReleaseGPUTexture(gpu(), e->tex);   /* (its draws were sent before: batch_retire) */
++	e->tex = tex; e->bc = 0; e->prompt_big = 1;
++	fprintf(stderr, "    prompts: %s drawn for the %s, %d frames, %.1f ms\n", prompt_sheets[id].name, window_prompt_sticks() ? "keyboard" : "controller", frames, (us_now() - t0) / 1e3);
++	return 1;
++}
+ static void upload_texture(TexEntry *e, const GfxTexture *t) {
+@@ -1295,2 +1499,5 @@ static void upload_texture(TexEntry *e, const GfxTexture *t) {
+ 	n_tex_uploads++;
++	if (e->prompt_big) { SDL_ReleaseGPUTexture(gpu(), e->tex); e->tex = 0; e->bc = e->prompt_big = 0; }
++	e->prompt = (uint8_t)prompt_sheet(t); e->prompt_state = e->prompt ? window_prompt_state() : 0;
++	if (e->prompt_state && prompt_upload(e, t)) return;
+ 	SDL_GPUTextureFormat bc = tex_bc_format(t, cube);
+@@ -1473,3 +1680,4 @@ static TexEntry *get_texture(const GfxTexture *t) {
+ 	const uint64_t pal = tex_palette_hash(t);
+-	if (e && e->ph && e->layout == layout && e->phash != pal && e->span == tex_span(t)) {   /* its palette rewritten: the same indices, decoded again */
++	const int reprompt = e && e->prompt && e->prompt_state != window_prompt_state();   /* another device in use, or other bindings */
++	if (e && e->ph && e->layout == layout && (e->phash != pal || reprompt) && e->span == tex_span(t)) {   /* its palette rewritten: the same indices, decoded again */
+ 		e->phash = pal; e->used = ++tex_clock; e->checked_frame = gpu_frame_no + 1; n_tex_changed++; t_texhash += us_now() - th0;
+diff --git a/runtime/ui/window.c b/runtime/ui/window.c
+index ed67468..ee542a8 100644
+--- a/runtime/ui/window.c
++++ b/runtime/ui/window.c
+@@ -336,2 +336,64 @@ void window_binds_set_own(int on) {
+ int window_kbm_active(void) { return kbm_on; }
++/* The button prompts' side of gfx_gpu.c (prompt_*): which pictures stand for the buttons now. RECOMP_PROMPT_ART=<folder of PNG
++ * files> turns them on; RECOMP_PROMPT_STYLE, or prompt_style in settings, read once: auto (default: the device last used), pad
++ * or keyboard. prompt_state changes with anything that can change a picture, 0 while the game's own are the right ones. */
++enum { PROMPT_GAME, PROMPT_KEYS, PROMPT_XBOX };
++static volatile int prompt_now; static volatile unsigned prompt_state;
++unsigned window_prompt_state(void) { return prompt_state; }
++static void prompt_update(SDL_Gamepad *pad) {   /* each turn of the event loop */
++	static int mode = -1;   /* 0 off, 1 auto, 2 pad, 3 keyboard */
++	if (mode < 0) {
++		char b[16]; const char *art = SDL_getenv("RECOMP_PROMPT_ART"), *e = SDL_getenv("RECOMP_PROMPT_STYLE");
++		if (!e || !*e) e = settings_str("prompt_style", "auto", b, sizeof b);
++		mode = !art || !*art ? 0 : !strcmp(e, "pad") ? 2 : !strcmp(e, "keyboard") ? 3 : 1;
++		if (mode) fprintf(stderr, "    prompts: style %s\n", mode == 1 ? "auto" : e);
++	}
++	if (!mode) return;
++	const SDL_GamepadType type = pad ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_UNKNOWN;
++	const int now = mode == 3 || (mode == 1 && kbm_on) ? PROMPT_KEYS : type == SDL_GAMEPAD_TYPE_XBOX360 || type == SDL_GAMEPAD_TYPE_XBOXONE ? PROMPT_XBOX : PROMPT_GAME;
++	unsigned h = 2166136261u;
++	#define MIX(v) (h = (h ^ (unsigned)(v)) * 16777619u)
++	MIX(now);
++	if (now == PROMPT_KEYS) { for (int i = 0; i < KB_N; i++) MIX(kb_binds[i].kc); for (int b = 0; b < MB_N; b++) MIX(mb_bit[b]); MIX(settings_int("mouse_look", 1)); }
++	else for (int a = 0; a < PBA_N; a++) MIX(pbind.in[a]);
++	#undef MIX
++	prompt_now = now; prompt_state = now == PROMPT_GAME ? 0 : h | 1;
++}
++static void prompt_key_name(SDL_Keycode k, char *out, int n) {   /* a key's picture: its file's name */
++	static const struct { SDL_Keycode k; const char *name; } named[] = {
++		{SDLK_UNKNOWN, "none"}, {SDLK_SPACE, "space"}, {SDLK_RETURN, "enter"}, {SDLK_TAB, "tab"}, {SDLK_BACKSPACE, "backspace"}, {SDLK_CAPSLOCK, "capslock"},
++		{SDLK_LSHIFT, "shift"}, {SDLK_RSHIFT, "shift"}, {SDLK_LCTRL, "ctrl"}, {SDLK_RCTRL, "ctrl"}, {SDLK_INSERT, "insert"}, {SDLK_DELETE, "delete"},
++		{SDLK_HOME, "home"}, {SDLK_END, "end"}, {SDLK_PAGEUP, "pageup"}, {SDLK_PAGEDOWN, "pagedown"},
++		{SDLK_UP, "up"}, {SDLK_DOWN, "down"}, {SDLK_LEFT, "left"}, {SDLK_RIGHT, "right"}, {SDLK_KP_0, "kp_0"}, {SDLK_KP_ENTER, "kp_enter"},
++		{SDLK_KP_PLUS, "kp_plus"}, {SDLK_KP_MINUS, "kp_minus"}, {SDLK_KP_MULTIPLY, "kp_multiply"}, {SDLK_KP_DIVIDE, "kp_divide"}, {SDLK_KP_PERIOD, "kp_period"},
++	};
++	for (unsigned i = 0; i < sizeof named / sizeof named[0]; i++) if (named[i].k == k) { snprintf(out, (size_t)n, "%s", named[i].name); return; }
++	if ((k >= 'a' && k <= 'z') || (k >= '0' && k <= '9')) snprintf(out, (size_t)n, "%c", (char)k);
++	else if (k >= SDLK_KP_1 && k <= SDLK_KP_9) snprintf(out, (size_t)n, "kp_%d", (int)(k - SDLK_KP_1) + 1);
++	else if (k >= SDLK_F1 && k <= SDLK_F12) snprintf(out, (size_t)n, "f%d", (int)(k - SDLK_F1) + 1);
++	else snprintf(out, (size_t)n, k < 0x10000 ? "u%04x" : "key_%x", (unsigned)k);
++}
++/* the picture for an action, by the order of padbind.h (0 Cross ... 11 D-pad right; 15 R3, the Binocucom): a file's name, or 0 to
++ * leave the game's own. A mouse button comes before a key; nothing bound is "none" */
++const char *window_prompt_glyph(int action, char *out, int n) {
++	if (prompt_now == PROMPT_KEYS) {
++		static const char *const mouse[MB_N] = {"mouse_left", "mouse_middle", "mouse_right", "mouse_x1", "mouse_x2"}; static const int order[MB_N] = {0, 2, 1, 3, 4};
++		if (action == PBA_R3) return "f3";   /* (quick_tap) */
++		if (action > PBA_RIGHT) return 0;
++		const KbBind *k = &kb_binds[action + KB_MOVE_RIGHT + 1];
++		if (settings_int("mouse_look", 1)) for (int i = 0; i < MB_N; i++) if (mb_bit[order[i]] & k->bit) return mouse[order[i]];
++		prompt_key_name(k->kc, out, n);
++		return out;
++	}
++	if (prompt_now != PROMPT_XBOX || action > PBA_RIGHT) return 0;
++	const int in = pbind.in[action];
++	if (action >= PBA_UP && in == pb_default(action, 0)) return 0;   /* the D-pad looks alike */
++	switch (in) {
++	case PBI_NONE: return "none";
++	case 0: return "pad_a"; case 1: return "pad_b"; case 2: return "pad_x"; case 3: return "pad_y"; case 4: return "pad_view"; case 6: return "pad_menu";
++	case 9: return "pad_lb"; case 10: return "pad_rb"; case PBI_LTRIG: return "pad_lt"; case PBI_RTRIG: return "pad_rt";
++	default: snprintf(out, (size_t)n, "pad_%s", pb_input_name(in)); return out;
++	}
++}
++int window_prompt_sticks(void) { return prompt_now == PROMPT_KEYS; }   /* the sticks are the movement keys and the mouse */
+ /* a game's raw-look hook, once per game frame: the mouse's motion since its last call, in counts (y down),
+@@ -1420,3 +1482,3 @@ void window_run(void *(*fn)(void *), void *arg) {
+ 			if (on && !kbm_on && !said) { said = 1; overlay_toast_titled("Keyboard & mouse", "The mouse looks and aims -- hold [Alt] for the cursor\nControls: [F10]", 6.0); }
+-			kbm_on = on;
++			kbm_on = on; prompt_update(pad);
+ 			int want = (on || (window_raw_look() && !pstv)) && settings_int("mouse_look", 1) && !overlay_is_open() && !overlay_dialog_active() && win && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) && !(SDL_GetModState() & SDL_KMOD_ALT);

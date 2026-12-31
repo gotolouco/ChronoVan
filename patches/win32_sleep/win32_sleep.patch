@@ -1,0 +1,15 @@
+diff --git a/runtime/platform/win32_compat.c b/runtime/platform/win32_compat.c
+index 9002ed1..e1c5db4 100644
+--- a/runtime/platform/win32_compat.c
++++ b/runtime/platform/win32_compat.c
+@@ -35,8 +35,9 @@ ssize_t pread(int fd, void *buf, size_t n, off_t off) { return rw_at(fd, buf, n,
+ ssize_t pwrite(int fd, const void *buf, size_t n, off_t off) { return rw_at(fd, (void *)buf, n, off, 1); }
+ 
+ int win32_nanosleep(const struct timespec *req, struct timespec *rem) {
++	const uint64_t ns = (uint64_t)req->tv_sec * 1000000000u + (uint64_t)req->tv_nsec;   /* (read first: h_delay passes one timespec as both, and every delay became 0, a 100 us spin) */
+ 	if (rem) rem->tv_sec = rem->tv_nsec = 0;
+-	plat_sleep_ns((uint64_t)req->tv_sec * 1000000000u + (uint64_t)req->tv_nsec);
++	plat_sleep_ns(ns);
+ 	return 0;
+ }
+ int utimes(const char *path, const struct timeval tv[2]) {
