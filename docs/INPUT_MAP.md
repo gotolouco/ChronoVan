@@ -36,7 +36,7 @@ The mouse buttons are written the other way round from the keys and pads: the bu
 
 An action that is missing from a file takes its default. When two actions claim the same input, the first in the order above keeps it and the later one is unbound.
 
-The launcher treats a line with an unusable key or button the same way: only that action takes the standard one (or is left unbound when another action has it), one log line says which, and the file is written again. A file with a line that is not `key = value`, or with one input on two actions, is still set aside as `.bad`.
+The launcher treats a line with an unusable key or button the same way: only that action takes the standard one (or is left unbound when another action has it), one log line says which, and the file is written again. Comments and keys the launcher does not know are written back at the end of the file. A file with a line that is not `key = value`, or with one input on two actions, is still set aside as `.bad`.
 
 ## What the game does with them
 
@@ -68,7 +68,7 @@ The F10 menu's *L and R buttons* (`shoulder_buttons`) and the launcher share one
 
 - F10 never touched: the launcher writes its preset for the four (L and R on the bumpers).
 - F10 set (in the game's own `settings.ini`, else the shared one) and none of the four bound in the launcher: the profile leaves the four lines out, so the F10 setting decides. The launcher shows *from the F10 setting*.
-- Any of the four bound in the launcher (or a generic controller set up): all four are written, with `shoulders = custom` (a line the game ignores). The launcher shows *overriding the F10 setting*. **Reset this profile** gives them back to F10.
+- Any of the four bound in the launcher (or a generic controller set up): all four are written, with `shoulders = custom` (a line the game ignores). The launcher shows *overriding the F10 setting*. **Reset this profile** also takes `shoulder_buttons` out of `settings.ini`, so the four are the launcher's preset again.
 
 A change made in F10 reaches a profile that still names the four lines at the next Play.
 
@@ -91,6 +91,7 @@ The launcher's Controls page edits the same `settings.ini` lines as F10. It stor
 - Before the first change to a `settings.ini` that exists, the launcher copies it to `settings.ini.bak` beside it, and never writes over that copy. To go back, close the game and copy it over `settings.ini`.
 - Line endings, a BOM and bytes that are not ASCII stay as they were. A file saved as UTF-16 is refused, and the page says so.
 - The six keys are shared by every Project Nativ game, unless a game's own file names one.
+- **Reset this profile** and **Reset all** take the page's keys out of both files, and the dialog says so. Nothing is reset while the game is open.
 - The game's own save rewrites the whole file, so comments and blank lines do not survive a change made in F10.
 
 L and R are the bumpers, as the game's own tables have them (L1, R1 on the PS3; L, R on the Vita). The triggers are the touch cursor's pair (`l2`, `r2`). The launcher writes these defaults into every profile it creates. Without any file the game uses its own default, which puts L and R on the triggers instead (`runtime/ui/padbind.h`).

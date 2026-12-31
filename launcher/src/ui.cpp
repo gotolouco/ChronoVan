@@ -1546,8 +1546,17 @@ void reset_popup() {
     ImGui::PushFont(font(false), S(15));
     if (g_reset_id.empty()) ImGui::TextWrapped("Every profile (the keyboard and every controller) goes back to its standard layout. Your own choices are lost.");
     else ImGui::TextWrapped("This profile goes back to its standard layout. Your own choices for it are lost.");
+    const bool pads_only = !g_reset_id.empty() && g_reset_id != "keyboard", keys_only = g_reset_id == "keyboard";
+    ImGui::TextWrapped("%s also go back to standard. They are shared by every Project Nativ game on this PC.",
+                       pads_only ? "L and R buttons, for every controller," : keys_only ? "The mouse options and Play with" : "The mouse options, Play with, and L and R buttons");
     ImGui::Spacing();
-    if (ImGui::Button("Reset")) { if (g_reset_id.empty()) input::reset_all(); else input::reset(g_reset_id); ImGui::CloseCurrentPopup(); }
+    if (ImGui::Button("Reset")) {
+        std::string why;
+        const bool ok = g_reset_id.empty() ? input::reset_all(why) : input::reset(g_reset_id, why);
+        g_option_error = ok ? "" : why;
+        if (!ok) log_line("input: reset: " + why);
+        ImGui::CloseCurrentPopup();
+    }
     ImGui::SameLine();
     if (ImGui::Button("Keep")) ImGui::CloseCurrentPopup();
     ImGui::PopFont();

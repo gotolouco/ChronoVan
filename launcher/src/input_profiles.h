@@ -83,8 +83,10 @@ bool begin_wizard(const std::string &id);                // a connected Generic 
 bool wizard_active();
 const std::string &wizard_text();
 
-void reset(const std::string &id);                       // one profile back to its preset
-void reset_all();
+// one profile back to its preset, and the F10 options its page shows back to the game's standard ones (their lines leave both
+// settings.ini files). false: refused, why says so and nothing was reset
+bool reset(const std::string &id, std::string &why);
+bool reset_all(std::string &why);
 
 void set_game_env();                                     // RECOMP_INPUT_MAP and SDL_GAMECONTROLLERCONFIG_FILE, for the process started next
 void clear_game_env();
