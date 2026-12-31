@@ -11,9 +11,11 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 - **Settings > Game > Language** in the launcher: English, French, Spanish (Latin America) and Portuguese (Brazil), the languages of this release, for text, voices and subtitles (D85).
 - **Settings > Game > VSync above 60 FPS** in the launcher, off by default: stops that tearing, and can lower the frame rate (D86).
 - The buttons in the game's messages are the ones you press: your keys and mouse buttons on the keyboard, A, B, X and Y on an Xbox controller. They change while you play. **Settings > Game > Button prompts** keeps one style (D92).
+- New Year: fireworks, falling tinsel, pennants and a greeting in the launcher from midnight on 1 January to 6 January, by the PC's clock. **Settings > Animations** turns them off (D93).
 
 ### Changed
 - The language is **Automatic** until you pick one: the game starts in Windows' language when it has it, no longer always in English.
+- The launcher's Christmas look now ends at midnight on 31 December, when the New Year one takes over.
 
 ### Fixed
 - Bentley's hacking game with the mouse: the green aim mark goes where the mouse points, and holding the left button fires at it (#22, D88).

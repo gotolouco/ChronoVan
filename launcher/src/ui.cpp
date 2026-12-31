@@ -587,19 +587,27 @@ void chrono_motes() {
     }
 }
 
-// Christmas decorations: 20 December to 6 January by the PC's clock, under the same Animations setting
-constexpr bool christmas_season(int month, int day) { return (month == 12 && day >= 20) || (month == 1 && day <= 6); }
-static_assert(!christmas_season(12, 19) && christmas_season(12, 20) && christmas_season(12, 31) && christmas_season(1, 1) &&
-              christmas_season(1, 6) && !christmas_season(1, 7) && !christmas_season(11, 25), "Christmas season bounds");
-bool christmas() {
+// seasonal decorations by the PC's clock, under the same Animations setting: Christmas from 20 to 31 December, New Year from
+// the first second of 1 January to the 6th
+enum class Season { None, Christmas, NewYear };
+constexpr Season season_of(int month, int day) {
+    return month == 12 && day >= 20 ? Season::Christmas : month == 1 && day <= 6 ? Season::NewYear : Season::None;
+}
+static_assert(season_of(12, 19) == Season::None && season_of(12, 20) == Season::Christmas && season_of(12, 31) == Season::Christmas &&
+              season_of(1, 1) == Season::NewYear && season_of(1, 6) == Season::NewYear &&
+              season_of(1, 7) == Season::None && season_of(11, 31) == Season::None, "season bounds");
+Season season(int *new_year = nullptr) {   // new_year: the year to greet
     static Uint64 next = 0;
-    static bool on = false;
+    static Season on = Season::None;
+    static int year = 0;
     if (SDL_GetTicks() >= next) {   // the clock is read once a second, not every frame
         SDL_Time now = 0;
         SDL_DateTime d = {};
-        on = SDL_GetCurrentTime(&now) && SDL_TimeToDateTime(now, &d, true) && christmas_season(d.month, d.day);
+        on = SDL_GetCurrentTime(&now) && SDL_TimeToDateTime(now, &d, true) ? season_of(d.month, d.day) : Season::None;
+        year = d.year;
         next = SDL_GetTicks() + 1000;
     }
+    if (new_year) *new_year = year;
     return on;
 }
 
@@ -633,6 +641,73 @@ void lights() {
             g_dl->AddCircleFilled(P(x, y), S(7.5f), alpha(c, 0.22f * lit));
             g_dl->AddCircleFilled(P(x, y), S(3.2f), alpha(c, 0.35f + 0.65f * lit));
             g_dl->AddRectFilled(P(x - 1.5f, y - 5.5f), P(x + 1.5f, y - 2.5f), IM_COL32(60, 60, 70, 255));
+        }
+    }
+}
+
+// New Year: fireworks, falling tinsel, pennants and the greeting; no state either
+void fireworks() {
+    static const ImU32 cols[] = {IM_COL32(255, 205, 80, 255), IM_COL32(63, 184, 255, 255), IM_COL32(255, 110, 120, 255),
+                                 IM_COL32(170, 240, 150, 255), IM_COL32(215, 150, 255, 255)};
+    for (int k = 0; k < 6; ++k) {
+        const float period = 3.4f + 1.8f * hash01(k, 21), at = g_t + period * hash01(k, 22), rise = 0.9f;
+        const int shot = (int)(at / period);   // every launch has its own place, colour and size
+        const float t = at - shot * period, px = hash01(shot * 7 + k, 23), py = hash01(shot * 7 + k, 24);
+        const float x = k < 2 ? 50 + 430 * px : 580 + 330 * px, y = k < 2 ? 350 + 110 * py : 95 + 330 * py;   // clear of the Your files card
+        const ImU32 c = cols[(int)(hash01(shot * 7 + k, 25) * 4.99f)];
+        if (t < rise) {   // the rocket, slowing down on its way up, with a short tail
+            const float u = 1 - (1 - t / rise) * (1 - t / rise), y0 = 650 + (y - 650) * u;
+            g_dl->AddLine(P(x, y0), P(x, y0 + 26 * (1 - u) + 5), alpha(c, 0.55f), S(1.8f));
+            g_dl->AddCircleFilled(P(x, y0), S(1.8f), IM_COL32(255, 244, 214, 230));
+            continue;
+        }
+        const float age = (t - rise) / 2.0f;
+        if (age >= 1) continue;
+        const float out = 1 - (1 - age) * (1 - age) * (1 - age), size = 58 + 48 * hash01(shot * 7 + k, 26), fade = 1 - age * age * age;
+        if (age < 0.12f) g_dl->AddCircleFilled(P(x, y), S(size * 0.45f), alpha(c, 0.35f * (1 - age / 0.12f)));
+        for (int ring = 0; ring < 2; ++ring) {
+            const int n = ring ? 14 : 26;
+            for (int i = 0; i < n; ++i) {
+                const float a = 6.2832f * (i + 0.5f * ring) / n, reach = size * (ring ? 0.55f : 0.9f + 0.2f * hash01(i, shot + 27));
+                const float cs = std::cos(a) * reach, sn = std::sin(a) * reach, tail = std::fmax(0.0f, out - 0.30f * (1 - age)), fall = 34 * age * age;
+                const float blink = age > 0.6f ? 0.5f + 0.5f * std::sin(g_t * 22 + i * 2.4f) : 1;
+                g_dl->AddLine(P(x + cs * tail, y + sn * tail + fall * 0.8f), P(x + cs * out, y + sn * out + fall), alpha(c, 0.7f * fade * blink), S(1.9f));
+                g_dl->AddCircleFilled(P(x + cs * out, y + sn * out + fall), S(2.1f), alpha(ring ? IM_COL32(255, 244, 214, 255) : c, fade * blink));
+            }
+        }
+    }
+}
+
+void tinsel() {
+    static const ImU32 cols[] = {IM_COL32(232, 176, 58, 255), IM_COL32(255, 226, 140, 255), IM_COL32(214, 222, 235, 255), IM_COL32(63, 184, 255, 255)};
+    for (int i = 0; i < 48; ++i) {
+        const float depth = hash01(i, 31), y = std::fmod(g_t * (20 + 26 * depth) + 660 * hash01(i, 32), 660.0f) - 10;
+        const float x = 960 * hash01(i, 33) + std::sin(g_t * (0.7f + 0.8f * hash01(i, 34)) + i) * (8 + 10 * depth);
+        const float turn = g_t * (1.6f + 2 * hash01(i, 35)) + i, flip = std::cos(turn * 1.7f);   // a strip of foil, turning as it falls
+        const float w = 1.2f + 1.3f * depth, h = (3 + 3 * depth) * flip, cs = std::cos(turn * 0.4f), sn = std::sin(turn * 0.4f);
+        auto at = [&](float u, float v) { return P(x + u * cs - v * sn, y + u * sn + v * cs); };
+        g_dl->AddQuadFilled(at(-w, -h), at(w, -h), at(w, h), at(-w, h), alpha(cols[i % 4], (0.30f + 0.45f * depth) * (0.55f + 0.45f * std::fabs(flip))));
+    }
+}
+
+void pennants() {
+    static const ImU32 cols[] = {IM_COL32(232, 176, 58, 255), IM_COL32(40, 104, 170, 255), IM_COL32(226, 230, 238, 255)};
+    const float span = 120, top = 3, sag = 10;
+    for (int k = 0; k < 8; ++k) {
+        auto line = [&](float u) { return top + 4 * sag * u * (1 - u); };
+        for (int j = 0; j < 5; ++j) {
+            const float u0 = (j + 0.14f) / 5, u1 = (j + 0.86f) / 5, um = (u0 + u1) / 2, sway = 1.6f * std::sin(g_t * 1.5f + k + j * 0.7f);
+            const ImU32 c = cols[(k * 5 + j) % 3];
+            const ImVec2 a = P((k + u0) * span, line(u0)), b = P((k + u1) * span, line(u1)), tip = P((k + um) * span + sway, line(um) + 17);
+            g_dl->AddTriangleFilled(a, b, tip, alpha(c, 0.92f));
+            g_dl->AddTriangle(a, b, tip, IM_COL32(12, 9, 18, 150), S(1));
+        }
+        ImVec2 last = P(k * span, top);
+        for (int j = 1; j <= 10; ++j) {
+            const float u = j / 10.0f;
+            const ImVec2 now = P((k + u) * span, line(u));
+            g_dl->AddLine(last, now, IM_COL32(240, 214, 150, 255), S(1.4f));
+            last = now;
         }
     }
 }
@@ -785,6 +860,15 @@ void text_italic(bool bold, float px, float x, float y, ImU32 col, const std::st
 void text_centered(bool bold, float px, float cx, float y, ImU32 col, const std::string &s) {
     const float w = font(bold)->CalcTextSizeA(S(px), FLT_MAX, 0.0f, s.c_str()).x;
     g_dl->AddText(font(bold), S(px), ImVec2(P(cx, 0).x - w * 0.5f, P(0, y).y), col, s.c_str());
+}
+
+// between the banner and the Your files card, where nothing else is written
+void new_year_greeting(int year) {
+    const std::string s = "Happy New Year " + std::to_string(year) + "!";
+    const float cx = 336, y = 110;
+    for (int k = 0; k < 8; ++k) text_centered(true, 25, cx + 1.8f * std::cos(k * 0.7854f), y + 1.8f * std::sin(k * 0.7854f), IM_COL32(12, 9, 18, 235), s);
+    const float glow = 0.5f + 0.5f * std::sin(g_t * 1.8f);
+    text_centered(true, 25, cx, y, IM_COL32(255, 200 + (int)(26 * glow), 90 + (int)(60 * glow), 255), s);
 }
 
 // an invisible hit area on the design grid; hovered tells whether to draw the hover sprite
@@ -1759,7 +1843,10 @@ void app_frame() {
     sprite("base", 0, 0);   // window frame, banner with the title, the Your files card, the progress track
     glint("glint_base", 0, 0);
     twinkles();
-    if (anim() && christmas()) { snow(); lights(); }
+    int new_year = 0;
+    const Season now = anim() ? season(&new_year) : Season::None;
+    if (now == Season::Christmas) { snow(); lights(); }
+    else if (now == Season::NewYear) { fireworks(); tinsel(); pennants(); new_year_greeting(new_year); }
     else chrono_motes();
 
     if (!g_ready) {

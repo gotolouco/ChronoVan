@@ -649,6 +649,7 @@ Finding: the maintainer asked for a Christmas look in the launcher, active only 
 Pick: from 20 December to 6 January, by the PC's local clock, the launcher draws falling snow and a string of lights in place of the drifting dust. It is draw-list code in `launcher/src/ui.cpp`: no assets and nothing clickable, behind the controls. Settings > Animations off removes it. The season's bounds are checked at compile time.
 Reason: a 24-25 December window would reach almost nobody who updates on release day; 6 January is when decorations come down. A switch of its own was rejected: Animations already covers it.
 Rollback: revert the commit; nothing is stored on disk.
+Superseded-by: D93, for the end date only.
 
 ## [2026-12-25 06:15] D82 - The launcher compares the build with its inputs
 
@@ -728,3 +729,10 @@ Pick: the keyboard, the mouse and Xbox controllers get their own signs in every 
 Reason: files can be reviewed and changed without a build. At the sheet's own size the movement keys were not readable. Controllers that are neither PlayStation nor Xbox keep the game's pictures until someone with one can check their labels.
 Added on 2026-12-27: the buttons to press fast are models with a texture of their own, found in play in the Paris prologue; the same patch draws their faces.
 Rollback: remove `prompt_glyphs` from the shadow set in `patches/set.json` and rebuild; or, without a build, remove the `RECOMP_PROMPT_ART` line from `tools\phase2_play_manual.ps1`.
+
+## [2026-12-31 18:00] D93 - The launcher is decorated at New Year
+
+Situation: the maintainer asked for a New Year look like the Christmas one (D81), in v0.4.0.
+Pick: from the first second of 1 January to 6 January, by the PC's local clock, the launcher draws fireworks, falling tinsel, a string of pennants and "Happy New Year" with the year. Christmas now ends with 31 December. A launcher left open changes by itself at midnight. The same rules as D81: draw-list code in `launcher/src/ui.cpp`, no assets, nothing clickable, behind the controls, off with Settings > Animations. The bounds are checked at compile time.
+Reason: the maintainer wants the greeting only once the year has changed. Two looks at once would be too much on one screen. The fireworks burst beside and under the Your files card, not over it, so its text stays readable.
+Rollback: revert the commit; nothing is stored on disk.
