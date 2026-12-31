@@ -10,7 +10,8 @@
     "gxm_instancing",
     "input_map",
     "frame_rates",
-    "win32_sleep"
+    "win32_sleep",
+    "mouse_aim"
   ],
   "rules": [
     {
@@ -35,6 +36,12 @@
       "onlyOn": "wine"
     },
     {
+      "patch": "mouse_aim",
+      "requires": [
+        "frame_rates"
+      ]
+    },
+    {
       "patch": "input_map",
       "requires": [
         "shadow_build"
@@ -52,28 +59,32 @@
     "gxm_instancing": "gxm_instancing/gxm_instancing.diff",
     "input_map": "input_map/input_map.patch",
     "frame_rates": "frame_rates/frame_rates.patch",
-    "win32_sleep": "win32_sleep/win32_sleep.patch"
+    "win32_sleep": "win32_sleep/win32_sleep.patch",
+    "mouse_aim": "mouse_aim/mouse_aim.patch"
   },
   "sets": {
     "f32m": [
       "f32m",
       "gxm_instancing",
       "frame_rates",
-      "win32_sleep"
+      "win32_sleep",
+      "mouse_aim"
     ],
     "hotkey": [
       "f32m",
       "touch_hotkey",
       "gxm_instancing",
       "frame_rates",
-      "win32_sleep"
+      "win32_sleep",
+      "mouse_aim"
     ],
     "shadow": [
       "shadow_build",
       "gxm_instancing",
       "input_map",
       "frame_rates",
-      "win32_sleep"
+      "win32_sleep",
+      "mouse_aim"
     ],
     "diag": [
       "shadow_build",
@@ -82,7 +93,8 @@
       "gxm_instancing",
       "input_map",
       "frame_rates",
-      "win32_sleep"
+      "win32_sleep",
+      "mouse_aim"
     ]
   }
 }

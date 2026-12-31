@@ -15,6 +15,8 @@ All notable changes to ChronoVan. Dates are in America/Sao_Paulo time. Build has
 - The language is **Automatic** until you pick one: the game starts in Windows' language when it has it, no longer always in English.
 
 ### Fixed
+- Bentley's hacking game with the mouse: the green aim mark goes where the mouse points, and holding the left button fires at it (#22, D88).
+- The mouse as the camera answers to slow movements, which the game used to ignore, and to slanted ones without bending them (D88). It can feel faster: **Mouse sensitivity** is on the launcher's Controls page.
 - One of the game's threads kept a whole processor core busy all the time on Windows (D87).
 
 ## [v0.3.3] - 26/12/25

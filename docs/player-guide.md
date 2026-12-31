@@ -46,6 +46,8 @@ In the launcher, **Settings > Game**, with the game closed:
 
 **Mouse buttons.** As it comes, the left button is R and the right button is L. In the launcher, **Settings > Keyboard and controllers > Keyboard > Mouse buttons** gives the left, right, middle and two side buttons one action each (Cross, Circle, Square, Triangle, L, R, a D-pad direction, or None). This works only while the game holds the mouse: Mouse look on and Alt not held. Alt + click still touches, and swipe or turn prompts still use the left button, whatever you choose, None included. The wheel cannot be bound. The F10 menu does not show the mouse buttons.
 
+**Bentley's hacking game.** The mouse moves the green aim mark. Hold the left button to fire at it. A wall between the ship and the mark stops the mark.
+
 Alt frees the mouse cursor while the game runs. F1 to F5, F7, F8, F10, F12, Alt and Esc belong to the game, so the launcher does not assign them to anything else.
 
 ## Controller
